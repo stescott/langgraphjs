@@ -3,7 +3,6 @@ import type {
   CapabilityAdvertisement,
   Channel,
   Command,
-  CommandData,
   CommandResponse,
   ErrorResponse,
   Event,
@@ -56,8 +55,6 @@ type PendingCommand = {
   resolve: (response: CommandResponse) => void;
   reject: (error: Error) => void;
 };
-
-type CommandMethod = CommandData["method"];
 
 type CommandResultMap = {
   "session.open": SessionResult;
@@ -115,10 +112,18 @@ type InternalEventSubscription = EventSubscription<Event> & {
   close(): void;
 };
 
+/**
+ * Error wrapper for protocol-level error responses returned by the server.
+ */
 export class ProtocolError extends Error {
   readonly code: ErrorResponse["error"];
   readonly response: ErrorResponse;
 
+  /**
+   * Creates an error from a structured protocol error response.
+   *
+   * @param response - Error payload returned by the protocol server.
+   */
   constructor(response: ErrorResponse) {
     super(response.message);
     this.name = "ProtocolError";
@@ -127,6 +132,9 @@ export class ProtocolError extends Error {
   }
 }
 
+/**
+ * Async iterable handle for raw event subscriptions.
+ */
 export class SubscriptionHandle<TEvent extends Event = Event>
   implements AsyncIterable<TEvent>, EventSubscription<TEvent>
 {
@@ -137,6 +145,13 @@ export class SubscriptionHandle<TEvent extends Event = Event>
   private closed = false;
   private readonly onUnsubscribe: (id: string) => Promise<void>;
 
+  /**
+   * Creates a local handle that coordinates queueing and remote unsubscription.
+   *
+   * @param subscriptionId - Server-issued identifier for the subscription.
+   * @param params - Subscription definition used to create the handle.
+   * @param onUnsubscribe - Callback that performs remote unsubscribe cleanup.
+   */
   constructor(
     subscriptionId: string,
     params: SubscribeParams,
@@ -147,6 +162,11 @@ export class SubscriptionHandle<TEvent extends Event = Event>
     this.onUnsubscribe = onUnsubscribe;
   }
 
+  /**
+   * Delivers an event into the local async iterator queue.
+   *
+   * @param event - Event to enqueue or hand directly to a waiting iterator.
+   */
   push(event: TEvent): void {
     if (this.closed) {
       return;
@@ -159,6 +179,9 @@ export class SubscriptionHandle<TEvent extends Event = Event>
     this.queue.push(event);
   }
 
+  /**
+   * Marks the handle as closed and resolves any waiting iterators.
+   */
   close(): void {
     this.closed = true;
     while (this.waiters.length > 0) {
@@ -167,6 +190,9 @@ export class SubscriptionHandle<TEvent extends Event = Event>
     }
   }
 
+  /**
+   * Cancels the subscription locally and on the remote session.
+   */
   async unsubscribe(): Promise<void> {
     if (this.closed) {
       return;
@@ -175,6 +201,9 @@ export class SubscriptionHandle<TEvent extends Event = Event>
     await this.onUnsubscribe(this.subscriptionId);
   }
 
+  /**
+   * Returns an async iterator over queued and future subscription events.
+   */
   [Symbol.asyncIterator](): AsyncIterator<TEvent> {
     return {
       next: async () => {
@@ -197,6 +226,10 @@ export class SubscriptionHandle<TEvent extends Event = Event>
   }
 }
 
+/**
+ * Async iterable handle that assembles raw `messages` events into complete
+ * `AssembledMessage` instances.
+ */
 export class MessageSubscriptionHandle
   implements AsyncIterable<AssembledMessage>, MessageSubscription
 {
@@ -209,12 +242,21 @@ export class MessageSubscriptionHandle
   private sourcePump?: Promise<void>;
   private closed = false;
 
+  /**
+   * Wraps a raw event subscription for the `messages` channel.
+   *
+   * @param source - Underlying raw event subscription for `messages`.
+   */
   constructor(source: SubscriptionHandle<Event>) {
     this.source = source;
     this.subscriptionId = source.subscriptionId;
     this.params = source.params;
   }
 
+  /**
+   * Starts consuming the underlying event stream the first time iteration
+   * begins.
+   */
   private start(): void {
     if (this.sourcePump) {
       return;
@@ -241,11 +283,17 @@ export class MessageSubscriptionHandle
     })();
   }
 
+  /**
+   * Cancels the underlying raw event subscription.
+   */
   async unsubscribe(): Promise<void> {
     this.closed = true;
     await this.source.unsubscribe();
   }
 
+  /**
+   * Returns an async iterator over finalized assembled messages.
+   */
   [Symbol.asyncIterator](): AsyncIterator<AssembledMessage> {
     this.start();
     return {
@@ -268,6 +316,10 @@ export class MessageSubscriptionHandle
   }
 }
 
+/**
+ * High-level session wrapper that exposes capability-aware command modules,
+ * subscription management, replay, and ordering metadata.
+ */
 export class Session {
   readonly sessionId: string;
   readonly capabilities: CapabilityAdvertisement;
@@ -290,6 +342,13 @@ export class Session {
   private readonly eventLoop: Promise<void>;
   private closed = false;
 
+  /**
+   * Creates a session around an opened transport and advertised capabilities.
+   *
+   * @param transportAdapter - Transport implementation backing the session.
+   * @param sessionResult - Session metadata returned by `session.open`.
+   * @param options - Client options applied to the session wrapper.
+   */
   constructor(
     transportAdapter: TransportAdapter,
     sessionResult: SessionResult,
@@ -359,16 +418,31 @@ export class Session {
     this.eventLoop = this.consumeEvents();
   }
 
+  /**
+   * Returns whether the server advertised a named capability module.
+   *
+   * @param name - Module name to check in the advertised capabilities.
+   */
   hasModule(name: string): boolean {
     return this.capabilities.modules.some((module) => module.name === name);
   }
 
+  /**
+   * Returns whether the session can subscribe to a given channel.
+   *
+   * @param channel - Channel name to check for subscription support.
+   */
   supportsChannel(channel: Channel): boolean {
     return this.capabilities.modules.some((module) =>
       (module.channels ?? []).includes(channel),
     );
   }
 
+  /**
+   * Returns whether the session advertised support for a command method.
+   *
+   * @param method - Fully qualified command method name to validate.
+   */
   supportsCommand(method: string): boolean {
     const [moduleName, commandName] = method.split(".");
     return this.capabilities.modules.some(
@@ -379,22 +453,38 @@ export class Session {
     );
   }
 
+  /**
+   * Throws when the requested channel is not supported by the session.
+   *
+   * @param channel - Channel name that must be supported.
+   */
   assertSupportsChannel(channel: Channel): void {
     if (!this.supportsChannel(channel)) {
       throw new Error(`Channel "${channel}" is not advertised by the session capabilities`);
     }
   }
 
+  /**
+   * Throws when the requested command is not supported by the session.
+   *
+   * @param method - Command method that must be supported.
+   */
   assertSupportsCommand(method: string): void {
     if (!this.supportsCommand(method)) {
       throw new Error(`Command "${method}" is not advertised by the session capabilities`);
     }
   }
 
+  /**
+   * Requests the latest session description from the server.
+   */
   async describe(): Promise<SessionResult> {
     return await this.send("session.describe", {});
   }
 
+  /**
+   * Closes the session, all local subscriptions, and the underlying transport.
+   */
   async close(): Promise<void> {
     if (this.closed) {
       return;
@@ -411,6 +501,11 @@ export class Session {
     }
   }
 
+  /**
+   * Subscribes to raw events and replays any matching buffered events.
+   *
+   * @param params - Subscription filter definition for raw event delivery.
+   */
   async subscribe(params: SubscribeParams): Promise<SubscriptionHandle<Event>> {
     for (const channel of params.channels) {
       this.assertSupportsChannel(channel);
@@ -436,6 +531,12 @@ export class Session {
     return handle;
   }
 
+  /**
+   * Subscribes to the `messages` channel and assembles completed messages for
+   * iteration.
+   *
+   * @param params - Message subscription options excluding the fixed channel.
+   */
   async subscribeMessages(
     params: Omit<SubscribeParams, "channels"> = {},
   ): Promise<MessageSubscriptionHandle> {
@@ -446,6 +547,12 @@ export class Session {
     return new MessageSubscriptionHandle(eventSubscription);
   }
 
+  /**
+   * Reconnects subscriptions and replays buffered events after the supplied
+   * event id when the server reports restoration success.
+   *
+   * @param params - Reconnect payload containing subscription ids and cursor.
+   */
   async reconnect(params: ReconnectParams): Promise<ReconnectResult> {
     const result = await this.send("subscription.reconnect", params);
     if (result.restored) {
@@ -461,12 +568,16 @@ export class Session {
     return result;
   }
 
+  /**
+   * Consumes the transport event stream and tears down pending work on failure.
+   */
   private async consumeEvents(): Promise<void> {
     try {
       for await (const message of this.transportAdapter.events()) {
         this.handleIncoming(message);
       }
     } catch (error) {
+      // oxlint-disable-next-line no-instanceof/no-instanceof
       const normalized = error instanceof Error ? error : new Error(String(error));
       for (const pending of this.pending.values()) {
         pending.reject(normalized);
@@ -478,6 +589,11 @@ export class Session {
     }
   }
 
+  /**
+   * Routes incoming protocol messages to subscriptions or pending commands.
+   *
+   * @param message - Incoming protocol message emitted by the transport.
+   */
   private handleIncoming(message: Message): void {
     if (message.type === "event") {
       this.buffer.push(message);
@@ -513,6 +629,13 @@ export class Session {
     pending.resolve(message);
   }
 
+  /**
+   * Sends a protocol command and resolves either an immediate or deferred
+   * response.
+   *
+   * @param method - Command method to invoke on the session.
+   * @param params - Typed payload for the command invocation.
+   */
   private async send<TMethod extends keyof CommandResultMap>(
     method: TMethod,
     params: CommandParamsMap[TMethod],
@@ -545,12 +668,21 @@ export class Session {
   }
 }
 
+/**
+ * Entry point for opening protocol sessions over a transport implementation.
+ */
 export class ProtocolClient {
   private readonly transportFactory:
     | TransportAdapter
     | (() => TransportAdapter | Promise<TransportAdapter>);
   private readonly options: ProtocolClientOptions;
 
+  /**
+   * Creates a client from a transport instance or lazy transport factory.
+   *
+   * @param transportFactory - Transport instance or factory used for new sessions.
+   * @param options - Default client options applied to opened sessions.
+   */
   constructor(
     transportFactory: TransportAdapter | (() => TransportAdapter | Promise<TransportAdapter>),
     options: ProtocolClientOptions = {},
@@ -559,6 +691,11 @@ export class ProtocolClient {
     this.options = options;
   }
 
+  /**
+   * Opens a new session using the configured transport.
+   *
+   * @param params - Session-open parameters sent to the transport.
+   */
   async open(params: SessionOpenParams): Promise<Session> {
     const transport =
       typeof this.transportFactory === "function"
