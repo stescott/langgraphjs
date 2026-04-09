@@ -441,16 +441,55 @@ export class SubagentManager<ToolCall = DefaultToolCall> {
   private buildExecution(
     base: SubagentStreamBase<ToolCall>
   ): SubagentStreamInterface<Record<string, unknown>, ToolCall> {
-    // Get fresh messages from the streaming manager (populated during live streaming).
-    // Fall back to base.messages, which is populated by updateSubagentFromSubgraphState
-    // when restoring history after page reload.
-    const streamingMessages = this.getMessagesForSubagent(base.id);
-    const messages =
-      streamingMessages.length > 0 ? streamingMessages : base.messages;
+    // Prefer the richest available message set. During protocol-v2 live
+    // streaming we can sometimes capture only a partial subset of subagent
+    // messages before namespace matching settles, while subagent values already
+    // contain the full message history including internal tool calls.
+    const messages = this.selectBestMessages(
+      this.getMessagesForSubagent(base.id),
+      base.messages,
+      Array.isArray(base.values.messages)
+        ? (base.values.messages as Message<ToolCall>[])
+        : [],
+    );
     return this.createSubagentStream({
       ...base,
       messages,
     });
+  }
+
+  private getMessageSetScore(messages: Message<ToolCall>[]): {
+    toolCalls: number;
+    count: number;
+  } {
+    return {
+      toolCalls: getToolCallsWithResults<ToolCall>(messages).length,
+      count: messages.length,
+    };
+  }
+
+  private selectBestMessages(
+    ...candidates: Message<ToolCall>[][]
+  ): Message<ToolCall>[] {
+    let best: Message<ToolCall>[] = [];
+    let bestScore = { toolCalls: 0, count: 0 };
+
+    for (const candidate of candidates) {
+      if (!Array.isArray(candidate) || candidate.length === 0) {
+        continue;
+      }
+
+      const score = this.getMessageSetScore(candidate);
+      if (
+        score.toolCalls > bestScore.toolCalls ||
+        (score.toolCalls === bestScore.toolCalls && score.count > bestScore.count)
+      ) {
+        best = candidate;
+        bestScore = score;
+      }
+    }
+
+    return best;
   }
 
   /**
@@ -760,20 +799,24 @@ export class SubagentManager<ToolCall = DefaultToolCall> {
     const messageId = manager.add(serialized, metadata);
 
     if (messageId) {
+      const nextMessages = this.selectBestMessages(
+        existing.messages as Message<ToolCall>[],
+        this.getMessagesForSubagent(toolCallId)
+      );
+
       // Update the subagent status if this is an AI message with content
       if (serialized.type === "ai") {
         this.subagents.set(toolCallId, {
           ...existing,
           status: "running",
           startedAt: existing.startedAt ?? new Date(),
-          // Messages are derived from the manager, so we update them here
-          messages: this.getMessagesForSubagent(toolCallId),
+          messages: nextMessages,
         });
       } else {
         // For other message types, just update the messages
         this.subagents.set(toolCallId, {
           ...existing,
-          messages: this.getMessagesForSubagent(toolCallId),
+          messages: nextMessages,
         });
       }
     }
@@ -806,6 +849,12 @@ export class SubagentManager<ToolCall = DefaultToolCall> {
     this.subagents.set(toolCallId, {
       ...existing,
       values,
+      messages: Array.isArray(values.messages)
+        ? this.selectBestMessages(
+            existing.messages as Message<ToolCall>[],
+            values.messages as Message<ToolCall>[]
+          )
+        : existing.messages,
       status: existing.status === "pending" ? "running" : existing.status,
       startedAt: existing.startedAt ?? new Date(),
     });
@@ -1021,15 +1070,27 @@ export class SubagentManager<ToolCall = DefaultToolCall> {
   ): boolean {
     const subagent = this.subagents.get(toolCallId);
     if (!subagent) return false;
-    // Don't overwrite messages from active streaming
-    if (subagent.messages.length > 0) return false;
     if (messages.length === 0) return false;
 
-    subagent.messages = messages as Message<ToolCall>[];
-    if (values != null) subagent.values = values;
+    const existingMessages = subagent.messages as Message<ToolCall>[];
+    const nextMessages = this.selectBestMessages(
+      existingMessages,
+      messages as Message<ToolCall>[]
+    );
+    const didUpdateMessages = nextMessages !== existingMessages;
+    const didUpdateValues = values != null;
+
+    if (!didUpdateMessages && !didUpdateValues) {
+      return false;
+    }
+
+    subagent.messages = nextMessages;
+    if (values != null) {
+      subagent.values = values;
+    }
 
     this.onSubagentChange?.();
-    return true;
+    return didUpdateMessages || didUpdateValues;
   }
 
   /**

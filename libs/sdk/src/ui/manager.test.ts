@@ -1266,6 +1266,158 @@ describe("StreamManager", () => {
         expect(msg.type).toBeDefined();
       }
     });
+
+    it("prefers richer subagent values messages over partial streamed messages", () => {
+      const mgr = createSubagentManager();
+
+      mgr.registerFromToolCalls(
+        [
+          {
+            id: "task-1",
+            name: "task",
+            args: {
+              subagent_type: "researcher",
+              description: "Search the web for protocol risks",
+            },
+          },
+        ],
+        "main-ai-1",
+      );
+      mgr.markRunning("task-1");
+
+      // Simulate partial live streaming where the initial AI tool-call message
+      // was missed before namespace mapping settled.
+      mgr.addMessageToSubagent("task-1", {
+        type: "human",
+        id: "sub-human-1",
+        content: "Search the web for protocol risks",
+      });
+      mgr.addMessageToSubagent("task-1", {
+        type: "tool",
+        id: "sub-tool-1",
+        tool_call_id: "search-1",
+        name: "search_web",
+        content: "{\"status\":\"success\"}",
+      });
+      mgr.addMessageToSubagent("task-1", {
+        type: "ai",
+        id: "sub-ai-final-1",
+        content: "Research completed.",
+        tool_calls: [],
+      });
+
+      // Protocol values events already contain the full subagent history.
+      mgr.updateSubagentValues("task-1", {
+        messages: [
+          {
+            type: "human",
+            id: "sub-human-1",
+            content: "Search the web for protocol risks",
+          },
+          {
+            type: "ai",
+            id: "search-1-message",
+            content: "",
+            tool_calls: [
+              {
+                id: "search-1",
+                name: "search_web",
+                args: { query: "protocol risks" },
+              },
+            ],
+          },
+          {
+            type: "tool",
+            id: "sub-tool-1",
+            tool_call_id: "search-1",
+            name: "search_web",
+            content: "{\"status\":\"success\"}",
+          },
+          {
+            type: "ai",
+            id: "sub-ai-final-1",
+            content: "Research completed.",
+            tool_calls: [],
+          },
+        ],
+      });
+
+      const subagent = mgr.getSubagent("task-1");
+      expect(subagent).toBeDefined();
+      expect(subagent!.toolCalls).toHaveLength(1);
+      expect(subagent!.toolCalls[0]?.call.name).toBe("search_web");
+    });
+
+    it("updates reconstructed subagent messages when fetched subgraph history is richer", () => {
+      const mgr = createSubagentManager();
+
+      mgr.registerFromToolCalls(
+        [
+          {
+            id: "task-1",
+            name: "task",
+            args: {
+              subagent_type: "researcher",
+              description: "Search the web for protocol risks",
+            },
+          },
+        ],
+        "main-ai-1",
+      );
+      mgr.markRunning("task-1");
+      mgr.addMessageToSubagent("task-1", {
+        type: "human",
+        id: "sub-human-1",
+        content: "Search the web for protocol risks",
+      });
+      mgr.addMessageToSubagent("task-1", {
+        type: "ai",
+        id: "sub-ai-final-1",
+        content: "Research completed.",
+        tool_calls: [],
+      });
+
+      expect(mgr.getSubagent("task-1")?.toolCalls).toHaveLength(0);
+
+      const updated = mgr.updateSubagentFromSubgraphState("task-1", [
+        {
+          type: "human",
+          id: "sub-human-1",
+          content: "Search the web for protocol risks",
+        },
+        {
+          type: "ai",
+          id: "search-1-message",
+          content: "",
+          tool_calls: [
+            {
+              id: "search-1",
+              name: "search_web",
+              args: { query: "protocol risks" },
+            },
+          ],
+        },
+        {
+          type: "tool",
+          id: "sub-tool-1",
+          tool_call_id: "search-1",
+          name: "search_web",
+          content: "{\"status\":\"success\"}",
+        },
+        {
+          type: "ai",
+          id: "sub-ai-final-1",
+          content: "Research completed.",
+          tool_calls: [],
+        },
+      ]);
+
+      expect(updated).toBe(true);
+      expect(mgr.getSubagent("task-1")?.toolCalls).toHaveLength(1);
+      expect(mgr.getSubagent("task-1")?.toolCalls[0]?.call.name).toBe(
+        "search_web",
+      );
+    });
   });
 
   describe("SubagentManager aiMessageId update (OpenAI ID replacement)", () => {

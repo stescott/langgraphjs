@@ -36,6 +36,7 @@ type RunInputParams = Parameters<
   Awaited<ReturnType<ProtocolClient["open"]>>["run"]["input"]
 >[0];
 type RunInputConfig = RunInputParams extends { config?: infer T } ? T : never;
+type ProtocolSession = Awaited<ReturnType<ProtocolClient["open"]>>;
 
 type ProtocolTransportMode = "sse-http" | "websocket";
 
@@ -44,6 +45,9 @@ type ProtocolRuntimeConfig = ReturnType<typeof getProtocolConfig> & {
 };
 
 const ROOT_NAMESPACE: string[] = [];
+const COMPLETION_POLL_INTERVAL_MS = 100;
+const COMPLETION_IDLE_GRACE_MS = 200;
+const STREAM_IDLE_FALLBACK_MS = 1_000;
 const PROTOCOL_COMMAND_MODULES: CapabilityAdvertisement["modules"] = [
   {
     name: "session",
@@ -56,6 +60,10 @@ const PROTOCOL_COMMAND_MODULES: CapabilityAdvertisement["modules"] = [
   {
     name: "run",
     commands: ["input"],
+  },
+  {
+    name: "agent",
+    commands: ["getTree"],
   },
 ];
 
@@ -87,6 +95,13 @@ const isResumeOnlyCommand = (command: unknown): command is { resume: unknown } =
   !("update" in command) &&
   !("goto" in command);
 
+const sleep = (ms: number) =>
+  new Promise<void>((resolve) => setTimeout(resolve, ms));
+
+const toError = (error: unknown) =>
+  // oxlint-disable-next-line no-instanceof/no-instanceof
+  error instanceof Error ? error : new Error(String(error));
+
 function getProtocolConfig(
   client: Client,
 ): {
@@ -117,14 +132,98 @@ function getProtocolTransportMode(
 function getProtocolCapabilities(
   streamMode?: StreamMode | StreamMode[],
 ): CapabilityAdvertisement {
+  const modules = new Map<
+    string,
+    { name: string; commands?: string[]; channels?: Channel[] }
+  >();
+
+  const upsertModule = (module: {
+    name: string;
+    commands?: string[];
+    channels?: Channel[];
+  }) => {
+    const existing = modules.get(module.name);
+    if (!existing) {
+      modules.set(module.name, {
+        name: module.name,
+        commands: module.commands ? [...module.commands] : undefined,
+        channels: module.channels ? [...module.channels] : undefined,
+      });
+      return;
+    }
+
+    if (module.commands?.length) {
+      existing.commands = [...new Set([...(existing.commands ?? []), ...module.commands])];
+    }
+    if (module.channels?.length) {
+      existing.channels = [...new Set([...(existing.channels ?? []), ...module.channels])];
+    }
+  };
+
+  for (const module of PROTOCOL_COMMAND_MODULES) {
+    upsertModule(module);
+  }
+  for (const channel of getProtocolChannels(streamMode)) {
+    upsertModule({
+      name: PROTOCOL_CHANNEL_MODULE_NAME[channel] ?? channel,
+      channels: [channel],
+    });
+  }
+
   return {
-    modules: [
-      ...PROTOCOL_COMMAND_MODULES,
-      ...getProtocolChannels(streamMode).map((channel) => ({
-        name: PROTOCOL_CHANNEL_MODULE_NAME[channel] ?? channel,
-        channels: [channel],
-      })),
-    ],
+    modules: [...modules.values()],
+  };
+}
+
+function createRunCompletionWatcher(
+  session: ProtocolSession,
+  runId: string,
+): {
+  readonly completed: boolean;
+  readonly error: Error | null;
+  stop(): void;
+  settle(): Promise<void>;
+} {
+  let stopped = false;
+  let completed = false;
+  let error: Error | null = null;
+
+  const task = (async () => {
+    if (!session.supportsCommand("agent.getTree")) {
+      return;
+    }
+
+    while (!stopped) {
+      try {
+        const response = await session.agent.getTree({ runId });
+        if (response.tree?.status !== "running") {
+          completed = true;
+          return;
+        }
+      } catch (nextError) {
+        if (!stopped) {
+          error = toError(nextError);
+        }
+        return;
+      }
+
+      await sleep(COMPLETION_POLL_INTERVAL_MS);
+    }
+  })();
+
+  return {
+    get completed() {
+      return completed;
+    },
+    get error() {
+      return error;
+    },
+    stop() {
+      stopped = true;
+    },
+    async settle() {
+      await task;
+    },
   };
 }
 
@@ -295,6 +394,12 @@ export class ProtocolStreamRuntime<
       EventStreamEvent<StateType, UpdateType, CustomType>
     > {
       const adapter = new ProtocolEventAdapter();
+      const completionWatcher = createRunCompletionWatcher(session, runId);
+      const iterator = subscription[Symbol.asyncIterator]();
+      let hasReceivedProtocolEvent = false;
+      let lastEventAt = Date.now();
+      let nextEventPromise = iterator.next();
+
       try {
         yield {
           event: "metadata",
@@ -304,8 +409,42 @@ export class ProtocolStreamRuntime<
           },
         } as EventStreamEvent<StateType, UpdateType, CustomType>;
 
-        for await (const event of subscription) {
-          for (const adapted of adapter.adapt(event as ProtocolEventMessage)) {
+        while (true) {
+          if (completionWatcher.error) {
+            throw completionWatcher.error;
+          }
+
+          const result = await Promise.race([
+            nextEventPromise.then((value) => ({ type: "event" as const, value })),
+            sleep(COMPLETION_POLL_INTERVAL_MS).then(() => ({ type: "tick" as const })),
+          ]);
+
+          if (result.type === "tick") {
+            if (
+              completionWatcher.completed &&
+              Date.now() - lastEventAt >= COMPLETION_IDLE_GRACE_MS
+            ) {
+              break;
+            }
+            if (
+              hasReceivedProtocolEvent &&
+              Date.now() - lastEventAt >= STREAM_IDLE_FALLBACK_MS
+            ) {
+              break;
+            }
+            continue;
+          }
+
+          if (result.value.done) {
+            break;
+          }
+
+          const event = result.value.value as ProtocolEventMessage;
+          nextEventPromise = iterator.next();
+          hasReceivedProtocolEvent = true;
+          lastEventAt = Date.now();
+
+          for (const adapted of adapter.adapt(event)) {
             yield adapted as EventStreamEvent<
               StateType,
               UpdateType,
@@ -313,11 +452,13 @@ export class ProtocolStreamRuntime<
             >;
           }
 
-          if (isTerminalLifecycleEvent(event as ProtocolEventMessage)) {
+          if (isTerminalLifecycleEvent(event)) {
             break;
           }
         }
       } finally {
+        completionWatcher.stop();
+        await completionWatcher.settle();
         signal.removeEventListener("abort", closeSession);
         await subscription.unsubscribe().catch(() => undefined);
         await session.close().catch(() => undefined);

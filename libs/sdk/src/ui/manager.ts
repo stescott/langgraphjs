@@ -349,7 +349,7 @@ export class StreamManager<
      * Only fetch for subagents that have no messages (reconstructed from history)
      */
     const toFetch = [...this.subagentManager.getSubagents().entries()].filter(
-      ([, s]) => s.messages.length === 0
+      ([, s]) => s.messages.length === 0 || s.toolCalls.length === 0
     );
 
     /**
