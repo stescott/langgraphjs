@@ -339,7 +339,8 @@ export class ProtocolService {
   }
 
   async closeSession(sessionId: string) {
-    const record = this.requireSession(sessionId);
+    const record = this.sessions.get(sessionId);
+    if (record == null) return;
     await record.session?.close();
     this.sessions.delete(sessionId);
   }

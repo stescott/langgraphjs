@@ -7,8 +7,11 @@ import {
   collectProtocolTranscript,
   collectSseParityTranscript,
   collectWebSocketParityTranscript,
+  openSseSession,
   resetProtocolV2ServerState,
+  sendSessionCommand,
   startProtocolV2Server,
+  TEST_API_URL,
 } from "./utils.mjs";
 
 const __dirname = path.dirname(url.fileURLToPath(import.meta.url));
@@ -133,6 +136,32 @@ afterEach(async () => {
 });
 
 describe("protocol v2 snapshots", () => {
+  it("allows SSE cleanup after session.close", async () => {
+    ({ cleanup: cleanupServer } = await startProtocolV2Server());
+    await resetProtocolV2ServerState();
+
+    const { sessionId, eventsResponse } = await openSseSession({
+      kind: "graph",
+      id: "stategraph_text",
+    });
+
+    try {
+      const closeResponse = await sendSessionCommand(sessionId, {
+        id: 1,
+        method: "session.close",
+        params: {},
+      });
+      expect(closeResponse.type).toBe("success");
+
+      const deleteResponse = await fetch(`${TEST_API_URL}/v2/sessions/${sessionId}`, {
+        method: "DELETE",
+      });
+      expect(deleteResponse.status).toBe(204);
+    } finally {
+      await eventsResponse.body?.cancel();
+    }
+  });
+
   it("captures a stategraph transcript snapshot", async () => {
     ({ cleanup: cleanupServer } = await startProtocolV2Server());
     await resetProtocolV2ServerState();
