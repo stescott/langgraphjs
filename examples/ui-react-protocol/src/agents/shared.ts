@@ -1,4 +1,4 @@
-import { ChatOpenAI } from "@langchain/openai";
+import { ChatAnthropic } from "@langchain/anthropic";
 import { tool } from "langchain";
 import { z } from "zod/v4";
 
@@ -14,9 +14,9 @@ const globalProcess = globalThis as {
 };
 
 export const modelName =
-  globalProcess.process?.env?.OPENAI_MODEL ?? "gpt-5.4";
+  globalProcess.process?.env?.ANTHROPIC_MODEL ?? "claude-haiku-4-5";
 
-export const model = new ChatOpenAI({
+export const model = new ChatAnthropic({
   model: modelName,
   temperature: 0.2,
 });

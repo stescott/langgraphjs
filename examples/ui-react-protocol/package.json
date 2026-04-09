@@ -10,7 +10,8 @@
     "preview": "vite preview"
   },
   "dependencies": {
-    "@langchain/core": "^1.1.39",
+    "@langchain/anthropic": "1.4.0-dev-1775763803878",
+    "@langchain/core": "1.2.0-dev-1775763803878",
     "@langchain/langgraph": "workspace:*",
     "@langchain/react": "workspace:*",
     "@langchain/langgraph-sdk": "workspace:*",
