@@ -102,9 +102,7 @@ const session = await client.open({
   preferredTransports: ["websocket"],
 });
 
-const subscription = await session.subscribe({
-  channels: ["messages", "lifecycle"],
-});
+const subscription = await session.subscribe(["messages", "lifecycle"]);
 
 try {
   const { runId } = await session.run.input({
@@ -327,8 +325,7 @@ well suited for strongly typed SDK internals.
 Use `session.subscribe()` when you want direct access to protocol events:
 
 ```ts
-const subscription = await session.subscribe({
-  channels: ["messages", "tools"],
+const subscription = await session.subscribe(["messages", "tools"], {
   namespaces: [["agent_1"]],
   depth: 1,
 });
@@ -336,6 +333,15 @@ const subscription = await session.subscribe({
 for await (const event of subscription) {
   console.log(event.method);
 }
+```
+
+For the proposal-style channel-first API, single-channel subscriptions work too:
+
+```ts
+const messages = await session.subscribe("messages");
+const tools = await session.subscribe("tools", {
+  namespaces: [["agent_1", "researcher"]],
+});
 ```
 
 `SubscriptionHandle` is both:

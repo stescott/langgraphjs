@@ -43,10 +43,13 @@ import { MessageAssembler } from "./messages.js";
 import { matchesSubscription } from "./subscription.js";
 import type {
   EventSubscription,
+  EventForChannel,
+  EventForChannels,
   MessageSubscription,
   ProtocolClientOptions,
   SessionModules,
   SessionOrderingState,
+  SubscribeOptions,
 } from "./types.js";
 import type { AssembledMessage } from "./messages.js";
 import type { TransportAdapter } from "./transport.js";
@@ -111,6 +114,27 @@ type InternalEventSubscription = EventSubscription<Event> & {
   push(event: Event): void;
   close(): void;
 };
+
+function normalizeSubscribeParams(
+  paramsOrChannels: SubscribeParams | Channel | readonly Channel[],
+  options: SubscribeOptions = {},
+): SubscribeParams {
+  if (
+    typeof paramsOrChannels === "object" &&
+    !Array.isArray(paramsOrChannels) &&
+    "channels" in paramsOrChannels
+  ) {
+    return paramsOrChannels;
+  }
+
+  const channels = Array.isArray(paramsOrChannels)
+    ? [...paramsOrChannels]
+    : [paramsOrChannels];
+  return {
+    ...options,
+    channels,
+  };
+}
 
 /**
  * Error wrapper for protocol-level error responses returned by the server.
@@ -506,7 +530,20 @@ export class Session {
    *
    * @param params - Subscription filter definition for raw event delivery.
    */
-  async subscribe(params: SubscribeParams): Promise<SubscriptionHandle<Event>> {
+  async subscribe<TChannel extends Channel>(
+    channel: TChannel,
+    options?: SubscribeOptions,
+  ): Promise<SubscriptionHandle<EventForChannel<TChannel>>>;
+  async subscribe<const TChannels extends readonly Channel[]>(
+    channels: TChannels,
+    options?: SubscribeOptions,
+  ): Promise<SubscriptionHandle<EventForChannels<TChannels>>>;
+  async subscribe(params: SubscribeParams): Promise<SubscriptionHandle<Event>>;
+  async subscribe(
+    paramsOrChannels: SubscribeParams | Channel | readonly Channel[],
+    options: SubscribeOptions = {},
+  ): Promise<SubscriptionHandle<Event>> {
+    const params = normalizeSubscribeParams(paramsOrChannels, options);
     for (const channel of params.channels) {
       this.assertSupportsChannel(channel);
     }
@@ -538,7 +575,7 @@ export class Session {
    * @param params - Message subscription options excluding the fixed channel.
    */
   async subscribeMessages(
-    params: Omit<SubscribeParams, "channels"> = {},
+    params: SubscribeOptions = {},
   ): Promise<MessageSubscriptionHandle> {
     const eventSubscription = await this.subscribe({
       ...params,

@@ -1,6 +1,7 @@
 import type {
   AgentResult,
   CapabilityAdvertisement,
+  Channel,
   Event,
   InputInjectParams,
   InputRespondParams,
@@ -31,6 +32,34 @@ import type {
 
 import type { AssembledMessage } from "./messages.js";
 import type { TransportAdapter } from "./transport.js";
+
+export type SubscribeOptions = Omit<SubscribeParams, "channels">;
+
+export type EventMethodByChannel = {
+  values: "values";
+  updates: "updates";
+  messages: "messages";
+  tools: "tools";
+  custom: "custom";
+  lifecycle: "lifecycle";
+  media: "media.streamStart" | "media.streamEnd" | "media.artifact";
+  resource: "resource.changed";
+  sandbox: "sandbox.started" | "sandbox.output" | "sandbox.exited";
+  input: "input.requested";
+  state: "state.updated" | "state.storeChanged";
+  usage: "usage.llmCall" | "usage.summary";
+  debug: "debug";
+  checkpoints: "checkpoints";
+  tasks: "tasks";
+};
+
+export type EventForChannel<TChannel extends Channel> = Extract<
+  Event,
+  { method: EventMethodByChannel[TChannel] }
+>;
+
+export type EventForChannels<TChannels extends readonly Channel[]> =
+  EventForChannel<TChannels[number]>;
 
 /**
  * Optional client-level configuration applied to each opened session.
@@ -83,6 +112,96 @@ export interface MessageSubscription extends AsyncIterable<AssembledMessage> {
 /**
  * Capability-gated modules surfaced by a session instance.
  */
+export interface ResourceModule {
+  /**
+   * Lists resources available within a namespace.
+   *
+   * @param params - Resource list request parameters.
+   */
+  list(params: ResourceListParams): Promise<ResourceListResult>;
+  /**
+   * Reads a resource from a namespace.
+   *
+   * @param params - Resource read request parameters.
+   */
+  read(params: ResourceReadParams): Promise<ResourceReadResult>;
+  /**
+   * Writes text content to a resource path.
+   *
+   * @param params - Resource write request parameters.
+   */
+  write(params: ResourceWriteParams): Promise<void>;
+  /**
+   * Starts a resource download request.
+   *
+   * @param params - Resource download request parameters.
+   */
+  download(params: ResourceDownloadParams): Promise<ResourceDownloadResult>;
+}
+
+export interface SandboxModule {
+  /**
+   * Sends stdin input to a sandbox terminal.
+   *
+   * @param params - Sandbox input request parameters.
+   */
+  input(params: SandboxInputParams): Promise<void>;
+  /**
+   * Terminates a sandbox terminal process.
+   *
+   * @param params - Sandbox kill request parameters.
+   */
+  kill(params: SandboxKillParams): Promise<void>;
+}
+
+export interface InputModule {
+  /**
+   * Responds to an `input.requested` interrupt.
+   *
+   * @param params - Interrupt response payload.
+   */
+  respond(params: InputRespondParams): Promise<void>;
+  /**
+   * Injects an input message into the running session.
+   *
+   * @param params - Input injection payload.
+   */
+  inject(params: InputInjectParams): Promise<void>;
+}
+
+export interface StateModule {
+  /**
+   * Reads state values for a namespace.
+   *
+   * @param params - State lookup request parameters.
+   */
+  get(params: StateGetParams): Promise<StateGetResult>;
+  /**
+   * Searches the backing store namespace.
+   *
+   * @param params - Store search request parameters.
+   */
+  storeSearch(params: StoreSearchParams): Promise<StoreSearchResult>;
+  /**
+   * Writes a record into the backing store namespace.
+   *
+   * @param params - Store write request parameters.
+   */
+  storePut(params: StorePutParams): Promise<void>;
+  /**
+   * Lists checkpoints for a namespace.
+   *
+   * @param params - Checkpoint list request parameters.
+   */
+  listCheckpoints(params: ListCheckpointsParams): Promise<ListCheckpointsResult>;
+  /**
+   * Forks a run from a checkpoint.
+   *
+   * @param params - Fork request parameters.
+   */
+  fork(params: StateForkParams): Promise<StateForkResult>;
+}
+
 export interface SessionModules {
   run: {
     /**
@@ -100,92 +219,10 @@ export interface SessionModules {
      */
     getTree(params?: { runId?: string }): Promise<AgentResult>;
   };
-  resource?: {
-    /**
-     * Lists available resources.
-     *
-     * @param params - Resource-list query options.
-     */
-    list(params: ResourceListParams): Promise<ResourceListResult>;
-    /**
-     * Reads a resource by identifier.
-     *
-     * @param params - Resource-read request parameters.
-     */
-    read(params: ResourceReadParams): Promise<ResourceReadResult>;
-    /**
-     * Writes content to a resource.
-     *
-     * @param params - Resource-write payload to persist.
-     */
-    write(params: ResourceWriteParams): Promise<void>;
-    /**
-     * Downloads a resource payload.
-     *
-     * @param params - Resource-download request parameters.
-     */
-    download(params: ResourceDownloadParams): Promise<ResourceDownloadResult>;
-  };
-  sandbox?: {
-    /**
-     * Sends stdin input to a sandbox process.
-     *
-     * @param params - Sandbox input payload and targeting information.
-     */
-    input(params: SandboxInputParams): Promise<void>;
-    /**
-     * Terminates a sandbox process.
-     *
-     * @param params - Sandbox kill request parameters.
-     */
-    kill(params: SandboxKillParams): Promise<void>;
-  };
-  input?: {
-    /**
-     * Responds to a previously requested input prompt.
-     *
-     * @param params - Structured input response payload.
-     */
-    respond(params: InputRespondParams): Promise<void>;
-    /**
-     * Injects input without waiting for an explicit request.
-     *
-     * @param params - Structured input injection payload.
-     */
-    inject(params: InputInjectParams): Promise<void>;
-  };
-  state?: {
-    /**
-     * Reads the current session state.
-     *
-     * @param params - State lookup parameters.
-     */
-    get(params: StateGetParams): Promise<StateGetResult>;
-    /**
-     * Searches the backing state store.
-     *
-     * @param params - State-store search parameters.
-     */
-    storeSearch(params: StoreSearchParams): Promise<StoreSearchResult>;
-    /**
-     * Writes a record into the backing state store.
-     *
-     * @param params - State-store write payload.
-     */
-    storePut(params: StorePutParams): Promise<void>;
-    /**
-     * Lists checkpoints for the session state.
-     *
-     * @param params - Checkpoint list query parameters.
-     */
-    listCheckpoints(params: ListCheckpointsParams): Promise<ListCheckpointsResult>;
-    /**
-     * Forks session state into a new branch.
-     *
-     * @param params - Fork request parameters describing the source state.
-     */
-    fork(params: StateForkParams): Promise<StateForkResult>;
-  };
+  resource?: ResourceModule;
+  sandbox?: SandboxModule;
+  input?: InputModule;
+  state?: StateModule;
   usage?: {
     /**
      * Applies usage budget limits to the session.

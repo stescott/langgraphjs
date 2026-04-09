@@ -6,7 +6,6 @@ import type {
   Message,
   SessionOpenParams,
   SessionResult,
-  SubscribeParams,
 } from "@langchain/protocol";
 import { describe, expect, it } from "vitest";
 
@@ -199,8 +198,7 @@ describe("ProtocolClient", () => {
     const client = new ProtocolClient(transport);
     const session = await client.open({ protocolVersion: "0.3.0" });
 
-    const subscription = await session.subscribe({
-      channels: ["messages"],
+    const subscription = await session.subscribe("messages", {
       namespaces: [["agent_1"]],
     });
 
@@ -333,6 +331,93 @@ describe("ProtocolClient", () => {
     expect(assembled.finishReason).toBe("stop");
     expect(assembled.usage?.totalTokens).toBe(4);
     expect(assembled.blocks).toEqual([{ type: "text", text: "Hello world" }]);
+  });
+
+  it("forwards object-shaped helper params to protocol commands", async () => {
+    const transport = new MockTransport({
+      capabilities: {
+        modules: [
+          { name: "session", commands: ["open", "describe", "close"] },
+          { name: "subscription", commands: ["subscribe", "unsubscribe", "reconnect"] },
+          { name: "run", commands: ["input"] },
+          { name: "agent", commands: ["getTree"] },
+          {
+            name: "resource",
+            commands: ["list", "read", "write", "download"],
+            channels: ["resource"],
+          },
+          {
+            name: "input",
+            commands: ["respond", "inject"],
+            channels: ["input"],
+          },
+          {
+            name: "state",
+            commands: ["get", "storeSearch", "storePut", "listCheckpoints", "fork"],
+            channels: ["state"],
+          },
+        ],
+      },
+    });
+    const client = new ProtocolClient(transport);
+    const session = await client.open({ protocolVersion: "0.3.0" });
+
+    await session.resource!.list({
+      namespace: ["agent_1"],
+      path: "/workspace/src",
+    });
+    await session.input!.inject({
+      namespace: ["agent_1"],
+      message: {
+        role: "user",
+        content: "Also check the error handling",
+      },
+    });
+    await session.input!.respond({
+      namespace: ["agent_1"],
+      interruptId: "interrupt_1",
+      response: { approved: true },
+    });
+    await session.state!.storeSearch({
+      storeNamespace: ["user_123", "memories"],
+      query: "quantum computing",
+    });
+    await session.state!.fork({
+      checkpointId: "checkpoint_abc",
+      input: { messages: [{ role: "user", content: "Retry" }] },
+    });
+
+    expect(transport.sentCommands.slice(-5).map((command) => command.method)).toEqual([
+      "resource.list",
+      "input.inject",
+      "input.respond",
+      "state.storeSearch",
+      "state.fork",
+    ]);
+    expect(transport.sentCommands.at(-5)?.params).toEqual({
+      namespace: ["agent_1"],
+      path: "/workspace/src",
+    });
+    expect(transport.sentCommands.at(-4)?.params).toEqual({
+      namespace: ["agent_1"],
+      message: {
+        role: "user",
+        content: "Also check the error handling",
+      },
+    });
+    expect(transport.sentCommands.at(-3)?.params).toEqual({
+      namespace: ["agent_1"],
+      interruptId: "interrupt_1",
+      response: { approved: true },
+    });
+    expect(transport.sentCommands.at(-2)?.params).toEqual({
+      storeNamespace: ["user_123", "memories"],
+      query: "quantum computing",
+    });
+    expect(transport.sentCommands.at(-1)?.params).toEqual({
+      checkpointId: "checkpoint_abc",
+      input: { messages: [{ role: "user", content: "Retry" }] },
+    });
   });
 
   it("tracks appliedThroughSeq on command responses", async () => {
