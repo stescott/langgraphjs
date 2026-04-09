@@ -46,7 +46,7 @@
   },
   "devDependencies": {
     "@langchain/anthropic": "^1.0.0",
-    "@langchain/core": "^1.1.28",
+    "@langchain/core": "1.4.0-dev-1775763803878",
     "@langchain/langgraph-checkpoint-postgres": "workspace:*",
     "@langchain/langgraph-checkpoint-sqlite": "workspace:*",
     "@langchain/openai": "^1.0.0",

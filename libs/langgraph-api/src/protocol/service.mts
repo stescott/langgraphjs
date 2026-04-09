@@ -31,6 +31,7 @@ import type {
   TransportProfile,
   ModuleCapability,
 } from "./types.mjs";
+import { PROTOCOL_MESSAGES_STREAM_CONFIG_KEY } from "./constants.mjs";
 import { RunProtocolSession } from "./session/index.mjs";
 
 type SessionBindings = {
@@ -449,11 +450,23 @@ export class ProtocolService {
     const isResume =
       currentRun != null && currentStatus === "interrupted" && params.input != null;
 
+    /**
+     * We need to set the PROTOCOL_MESSAGES_STREAM_CONFIG_KEY to true to ensure that
+     * the message stream uses the new protocol messages stream.
+     */
+    const runConfig = {
+      ...params.config,
+      configurable: {
+        ...params.config?.configurable,
+        [PROTOCOL_MESSAGES_STREAM_CONFIG_KEY]: true,
+      },
+    };
+
     const runPayload = {
       assistant_id: assistantId,
       input: isResume ? null : params.input,
       command: isResume ? ({ resume: params.input } satisfies RunCommand) : undefined,
-      config: params.config,
+      config: runConfig,
       metadata: params.metadata,
       stream_mode: DEFAULT_RUN_STREAM_MODES,
       stream_subgraphs: true,
@@ -461,14 +474,6 @@ export class ProtocolService {
       if_not_exists: "create" as const,
       multitask_strategy: "interrupt" as const,
     };
-    console.log(
-      "[protocol run payload]",
-      JSON.stringify({
-        assistantId,
-        sessionId: record.sessionId,
-        runPayload,
-      })
-    );
 
     const [run] = await this.bindings.runs.put(
       uuid7(),
@@ -494,14 +499,6 @@ export class ProtocolService {
         ifNotExists: runPayload.if_not_exists,
       },
       record.auth
-    );
-    console.log(
-      "[protocol stored run kwargs]",
-      JSON.stringify({
-        sessionId: record.sessionId,
-        runId: run?.run_id,
-        kwargs: run?.kwargs,
-      })
     );
 
     record.currentRunId = run.run_id;

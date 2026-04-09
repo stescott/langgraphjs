@@ -178,4 +178,71 @@ describe("streamState", () => {
       },
     ]);
   });
+
+  it("uses native messages events for protocol-gated runs", async () => {
+    const run = createRun({
+      kwargs: {
+        config: {
+          configurable: {
+            graph_id: "deep-agent",
+            __protocol_messages_stream: true,
+          },
+        },
+        stream_mode: ["messages"],
+        subgraphs: false,
+        resumable: true,
+      },
+    });
+
+    const chunks: Array<{ event: string; data: unknown }> = [];
+    for await (const chunk of streamState(run, {
+      attempt: 1,
+      getGraph: async () =>
+        ({
+          async *streamEvents() {
+            yield {
+              event: "on_chain_stream",
+              run_id: run.run_id,
+              data: {
+                chunk: [
+                  "messages",
+                  {
+                    event: "message-start",
+                    messageId: "msg_1",
+                  },
+                ],
+              },
+            };
+            yield {
+              event: "on_chat_model_stream",
+              run_id: "00000000-0000-7000-8000-000000000099",
+              metadata: { langgraph_checkpoint_ns: "" },
+              data: {
+                chunk: {
+                  id: "msg_1",
+                  type: "AIMessageChunk",
+                  content: "Hello",
+                },
+              },
+            };
+          },
+        }) as never,
+    })) {
+      chunks.push(chunk);
+    }
+
+    expect(chunks).toEqual([
+      {
+        event: "metadata",
+        data: { run_id: run.run_id, attempt: 1 },
+      },
+      {
+        event: "messages",
+        data: {
+          event: "message-start",
+          messageId: "msg_1",
+        },
+      },
+    ]);
+  });
 });

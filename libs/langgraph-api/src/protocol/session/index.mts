@@ -89,6 +89,8 @@ export class RunProtocolSession {
 
   private terminalLifecycleEmitted = false;
 
+  #loggedEvents = new Set<string>();
+
   /**
    * Creates a run-scoped protocol session.
    *
@@ -117,6 +119,12 @@ export class RunProtocolSession {
       createValuesEvent: (namespace, data) =>
         this.createEvent("values", namespace, data),
     });
+  }
+
+  #logOnce(message: string) {
+    if (this.#loggedEvents.has(message)) return;
+    this.#loggedEvents.add(message);
+    console.log(`[RunProtocolSession] ${message}`);
   }
 
   /**
@@ -360,6 +368,7 @@ export class RunProtocolSession {
           await this.ensureNamespaces(namespace);
         }
         if (isRecord(event.data) && typeof event.data.event === "string") {
+          this.#logOnce(`model supports v2 stream mode`);
           await this.pushEvent(
             this.createEvent(
               "messages",
@@ -370,6 +379,7 @@ export class RunProtocolSession {
           return;
         }
         if (isMessageTuplePayload(event.data)) {
+          this.#logOnce(`model uses legacy stream mode`);
           await this.messageProcessor.normalizeTupleMessageEvent(
             namespace,
             event.data[0],
