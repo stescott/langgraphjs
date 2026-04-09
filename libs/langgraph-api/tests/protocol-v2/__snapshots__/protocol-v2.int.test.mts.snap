@@ -2,7 +2,227 @@
 
 exports[`protocol v2 snapshots > captures a createAgent ReAct transcript snapshot 1`] = `
 {
-  "events": [],
+  "events": [
+    {
+      "data": {
+        "eventId": "<event-id>",
+        "method": "values",
+        "params": {
+          "data": {
+            "messages": [
+              {
+                "content": "What is the weather in San Francisco?",
+                "id": "<uuid>",
+                "type": "human",
+              },
+            ],
+          },
+          "namespace": [],
+          "timestamp": "<timestamp>",
+        },
+        "seq": "<seq>",
+        "type": "event",
+      },
+      "event": "values",
+      "id": "<event-id>",
+    },
+    {
+      "data": {
+        "eventId": "<event-id>",
+        "method": "values",
+        "params": {
+          "data": {
+            "messages": [
+              {
+                "content": "What is the weather in San Francisco?",
+                "id": "<uuid>",
+                "type": "human",
+              },
+              {
+                "content": "",
+                "id": "call-weather-1-message",
+                "name": "model",
+                "tool_calls": [
+                  {
+                    "args": {
+                      "city": "San Francisco",
+                    },
+                    "id": "call-weather-1",
+                    "name": "get_weather",
+                    "type": "tool_call",
+                  },
+                ],
+                "type": "ai",
+              },
+            ],
+          },
+          "namespace": [],
+          "timestamp": "<timestamp>",
+        },
+        "seq": "<seq>",
+        "type": "event",
+      },
+      "event": "values",
+      "id": "<event-id>",
+    },
+    {
+      "data": {
+        "eventId": "<event-id>",
+        "method": "tools",
+        "params": {
+          "data": {
+            "event": "tool-started",
+            "input": "{"city":"San Francisco"}",
+            "toolCallId": "call-weather-1",
+            "toolName": "get_weather",
+          },
+          "namespace": [
+            "tools:<uuid>",
+          ],
+          "timestamp": "<timestamp>",
+        },
+        "seq": "<seq>",
+        "type": "event",
+      },
+      "event": "tools",
+      "id": "<event-id>",
+    },
+    {
+      "data": {
+        "eventId": "<event-id>",
+        "method": "tools",
+        "params": {
+          "data": {
+            "event": "tool-finished",
+            "output": {
+              "additional_kwargs": {},
+              "content": "{"city":"San Francisco","temp_f":64,"condition":"Foggy"}",
+              "id": "run-<id>",
+              "metadata": {
+                "versions": {
+                  "@langchain/core": "1.1.31",
+                },
+              },
+              "name": "get_weather",
+              "response_metadata": {},
+              "status": "success",
+              "tool_call_id": "call-weather-1",
+              "type": "tool",
+            },
+            "toolCallId": "call-weather-1",
+          },
+          "namespace": [
+            "tools:<uuid>",
+          ],
+          "timestamp": "<timestamp>",
+        },
+        "seq": "<seq>",
+        "type": "event",
+      },
+      "event": "tools",
+      "id": "<event-id>",
+    },
+    {
+      "data": {
+        "eventId": "<event-id>",
+        "method": "values",
+        "params": {
+          "data": {
+            "messages": [
+              {
+                "content": "What is the weather in San Francisco?",
+                "id": "<uuid>",
+                "type": "human",
+              },
+              {
+                "content": "",
+                "id": "call-weather-1-message",
+                "name": "model",
+                "tool_calls": [
+                  {
+                    "args": {
+                      "city": "San Francisco",
+                    },
+                    "id": "call-weather-1",
+                    "name": "get_weather",
+                    "type": "tool_call",
+                  },
+                ],
+                "type": "ai",
+              },
+              {
+                "content": "{"city":"San Francisco","temp_f":64,"condition":"Foggy"}",
+                "id": "run-<id>",
+                "name": "get_weather",
+                "status": "success",
+                "tool_call_id": "call-weather-1",
+                "type": "tool",
+              },
+            ],
+          },
+          "namespace": [],
+          "timestamp": "<timestamp>",
+        },
+        "seq": "<seq>",
+        "type": "event",
+      },
+      "event": "values",
+      "id": "<event-id>",
+    },
+    {
+      "data": {
+        "eventId": "<event-id>",
+        "method": "values",
+        "params": {
+          "data": {
+            "messages": [
+              {
+                "content": "What is the weather in San Francisco?",
+                "id": "<uuid>",
+                "type": "human",
+              },
+              {
+                "content": "",
+                "id": "call-weather-1-message",
+                "name": "model",
+                "tool_calls": [
+                  {
+                    "args": {
+                      "city": "San Francisco",
+                    },
+                    "id": "call-weather-1",
+                    "name": "get_weather",
+                    "type": "tool_call",
+                  },
+                ],
+                "type": "ai",
+              },
+              {
+                "content": "{"city":"San Francisco","temp_f":64,"condition":"Foggy"}",
+                "id": "run-<id>",
+                "name": "get_weather",
+                "status": "success",
+                "tool_call_id": "call-weather-1",
+                "type": "tool",
+              },
+              {
+                "content": "It's 64F and foggy in San Francisco.",
+                "id": "call-weather-1-final",
+                "name": "model",
+                "type": "ai",
+              },
+            ],
+          },
+          "namespace": [],
+          "timestamp": "<timestamp>",
+        },
+        "seq": "<seq>",
+        "type": "event",
+      },
+      "event": "values",
+      "id": "<event-id>",
+    },
+  ],
   "openResponse": {
     "id": 0,
     "meta": {
@@ -165,13 +385,81 @@ exports[`protocol v2 snapshots > captures a createAgent ReAct transcript snapsho
     "type": "success",
   },
   "stateResponse": {
-    "id": 4,
+    "id": "<command-id>",
     "meta": {
-      "appliedThroughSeq": 0,
+      "appliedThroughSeq": 31,
       "sessionId": "<session-id>",
     },
     "result": {
-      "values": {},
+      "checkpoint": {
+        "id": "<uuid>",
+        "ns": "",
+      },
+      "values": {
+        "messages": [
+          {
+            "additional_kwargs": {},
+            "content": "What is the weather in San Francisco?",
+            "id": "<uuid>",
+            "response_metadata": {},
+            "type": "human",
+          },
+          {
+            "additional_kwargs": {},
+            "content": "",
+            "id": "call-weather-1-message",
+            "invalid_tool_calls": [],
+            "name": "model",
+            "response_metadata": {},
+            "tool_call_chunks": [
+              {
+                "args": "{"city":"San Francisco"}",
+                "id": "call-weather-1",
+                "index": 0,
+                "name": "get_weather",
+                "type": "tool_call_chunk",
+              },
+            ],
+            "tool_calls": [
+              {
+                "args": {
+                  "city": "San Francisco",
+                },
+                "id": "call-weather-1",
+                "name": "get_weather",
+                "type": "tool_call",
+              },
+            ],
+            "type": "ai",
+          },
+          {
+            "additional_kwargs": {},
+            "content": "{"city":"San Francisco","temp_f":64,"condition":"Foggy"}",
+            "id": "run-<id>",
+            "metadata": {
+              "versions": {
+                "@langchain/core": "1.1.31",
+              },
+            },
+            "name": "get_weather",
+            "response_metadata": {},
+            "status": "success",
+            "tool_call_id": "call-weather-1",
+            "type": "tool",
+          },
+          {
+            "additional_kwargs": {},
+            "content": "It's 64F and foggy in San Francisco.",
+            "id": "call-weather-1-final",
+            "invalid_tool_calls": [],
+            "name": "model",
+            "response_metadata": {},
+            "tool_call_chunks": [],
+            "tool_calls": [],
+            "type": "ai",
+          },
+        ],
+      },
     },
     "type": "success",
   },
@@ -188,16 +476,25 @@ exports[`protocol v2 snapshots > captures a createAgent ReAct transcript snapsho
     "type": "success",
   },
   "treeResponse": {
-    "id": 3,
+    "id": "<command-id>",
     "meta": {
-      "appliedThroughSeq": 0,
+      "appliedThroughSeq": 31,
       "sessionId": "<session-id>",
     },
     "result": {
       "tree": {
+        "children": [
+          {
+            "graphName": "tools",
+            "namespace": [
+              "tools:<uuid>",
+            ],
+            "status": "spawned",
+          },
+        ],
         "graphName": "create_agent",
         "namespace": [],
-        "status": "running",
+        "status": "completed",
       },
     },
     "type": "success",
@@ -897,198 +1194,6 @@ exports[`protocol v2 snapshots > captures a createDeepAgent transcript snapshot 
     {
       "data": {
         "eventId": "<event-id>",
-        "method": "updates",
-        "params": {
-          "data": {
-            "messages": [
-              {
-                "content": "",
-                "id": "synthetic_ai_synthetic_subagent_1",
-                "tool_calls": [
-                  {
-                    "args": {
-                      "description": "Search the web for protocol risks",
-                      "subagent_type": "subgraph-worker",
-                    },
-                    "id": "synthetic_subagent_1",
-                    "name": "task",
-                    "type": "tool_call",
-                  },
-                ],
-                "type": "ai",
-              },
-            ],
-          },
-          "namespace": [],
-          "node": "synthetic_subagent_synthetic_subagent_1",
-          "timestamp": "<timestamp>",
-        },
-        "seq": "<seq>",
-        "type": "event",
-      },
-      "event": "updates",
-      "id": "<event-id>",
-    },
-    {
-      "data": {
-        "eventId": "<event-id>",
-        "method": "lifecycle",
-        "params": {
-          "data": {
-            "event": "spawned",
-            "graphName": "tools",
-          },
-          "namespace": [
-            "tools:synthetic_subagent_1",
-          ],
-          "timestamp": "<timestamp>",
-        },
-        "seq": "<seq>",
-        "type": "event",
-      },
-      "event": "lifecycle",
-      "id": "<event-id>",
-    },
-    {
-      "data": {
-        "eventId": "<event-id>",
-        "method": "messages",
-        "params": {
-          "data": {
-            "event": "message-start",
-            "messageId": "subagent:synthetic_subagent_1:human",
-          },
-          "namespace": [
-            "tools:synthetic_subagent_1",
-          ],
-          "timestamp": "<timestamp>",
-        },
-        "seq": "<seq>",
-        "type": "event",
-      },
-      "event": "messages",
-      "id": "<event-id>",
-    },
-    {
-      "data": {
-        "eventId": "<event-id>",
-        "method": "messages",
-        "params": {
-          "data": {
-            "contentBlock": {
-              "text": "",
-              "type": "text",
-            },
-            "event": "content-block-start",
-            "index": 0,
-          },
-          "namespace": [
-            "tools:synthetic_subagent_1",
-          ],
-          "timestamp": "<timestamp>",
-        },
-        "seq": "<seq>",
-        "type": "event",
-      },
-      "event": "messages",
-      "id": "<event-id>",
-    },
-    {
-      "data": {
-        "eventId": "<event-id>",
-        "method": "messages",
-        "params": {
-          "data": {
-            "contentBlock": {
-              "text": "Search the web for protocol risks",
-              "type": "text",
-            },
-            "event": "content-block-delta",
-            "index": 0,
-          },
-          "namespace": [
-            "tools:synthetic_subagent_1",
-          ],
-          "timestamp": "<timestamp>",
-        },
-        "seq": "<seq>",
-        "type": "event",
-      },
-      "event": "messages",
-      "id": "<event-id>",
-    },
-    {
-      "data": {
-        "eventId": "<event-id>",
-        "method": "messages",
-        "params": {
-          "data": {
-            "contentBlock": {
-              "text": "Search the web for protocol risks",
-              "type": "text",
-            },
-            "event": "content-block-finish",
-            "index": 0,
-          },
-          "namespace": [
-            "tools:synthetic_subagent_1",
-          ],
-          "timestamp": "<timestamp>",
-        },
-        "seq": "<seq>",
-        "type": "event",
-      },
-      "event": "messages",
-      "id": "<event-id>",
-    },
-    {
-      "data": {
-        "eventId": "<event-id>",
-        "method": "messages",
-        "params": {
-          "data": {
-            "event": "message-finish",
-            "reason": "stop",
-          },
-          "namespace": [
-            "tools:synthetic_subagent_1",
-          ],
-          "timestamp": "<timestamp>",
-        },
-        "seq": "<seq>",
-        "type": "event",
-      },
-      "event": "messages",
-      "id": "<event-id>",
-    },
-    {
-      "data": {
-        "eventId": "<event-id>",
-        "method": "values",
-        "params": {
-          "data": {
-            "messages": [
-              {
-                "content": "Search the web for protocol risks",
-                "id": "subagent:synthetic_subagent_1:human",
-                "type": "human",
-              },
-            ],
-          },
-          "namespace": [
-            "tools:synthetic_subagent_1",
-          ],
-          "timestamp": "<timestamp>",
-        },
-        "seq": "<seq>",
-        "type": "event",
-      },
-      "event": "values",
-      "id": "<event-id>",
-    },
-    {
-      "data": {
-        "eventId": "<event-id>",
         "method": "values",
         "params": {
           "data": {
@@ -1104,198 +1209,6 @@ exports[`protocol v2 snapshots > captures a createDeepAgent transcript snapshot 
           },
           "namespace": [
             "tools:<uuid>",
-          ],
-          "timestamp": "<timestamp>",
-        },
-        "seq": "<seq>",
-        "type": "event",
-      },
-      "event": "values",
-      "id": "<event-id>",
-    },
-    {
-      "data": {
-        "eventId": "<event-id>",
-        "method": "updates",
-        "params": {
-          "data": {
-            "messages": [
-              {
-                "content": "",
-                "id": "synthetic_ai_synthetic_subagent_2",
-                "tool_calls": [
-                  {
-                    "args": {
-                      "description": "Inspect the sample dataset",
-                      "subagent_type": "subgraph-worker",
-                    },
-                    "id": "synthetic_subagent_2",
-                    "name": "task",
-                    "type": "tool_call",
-                  },
-                ],
-                "type": "ai",
-              },
-            ],
-          },
-          "namespace": [],
-          "node": "synthetic_subagent_synthetic_subagent_2",
-          "timestamp": "<timestamp>",
-        },
-        "seq": "<seq>",
-        "type": "event",
-      },
-      "event": "updates",
-      "id": "<event-id>",
-    },
-    {
-      "data": {
-        "eventId": "<event-id>",
-        "method": "lifecycle",
-        "params": {
-          "data": {
-            "event": "spawned",
-            "graphName": "tools",
-          },
-          "namespace": [
-            "tools:synthetic_subagent_2",
-          ],
-          "timestamp": "<timestamp>",
-        },
-        "seq": "<seq>",
-        "type": "event",
-      },
-      "event": "lifecycle",
-      "id": "<event-id>",
-    },
-    {
-      "data": {
-        "eventId": "<event-id>",
-        "method": "messages",
-        "params": {
-          "data": {
-            "event": "message-start",
-            "messageId": "subagent:synthetic_subagent_2:human",
-          },
-          "namespace": [
-            "tools:synthetic_subagent_2",
-          ],
-          "timestamp": "<timestamp>",
-        },
-        "seq": "<seq>",
-        "type": "event",
-      },
-      "event": "messages",
-      "id": "<event-id>",
-    },
-    {
-      "data": {
-        "eventId": "<event-id>",
-        "method": "messages",
-        "params": {
-          "data": {
-            "contentBlock": {
-              "text": "",
-              "type": "text",
-            },
-            "event": "content-block-start",
-            "index": 0,
-          },
-          "namespace": [
-            "tools:synthetic_subagent_2",
-          ],
-          "timestamp": "<timestamp>",
-        },
-        "seq": "<seq>",
-        "type": "event",
-      },
-      "event": "messages",
-      "id": "<event-id>",
-    },
-    {
-      "data": {
-        "eventId": "<event-id>",
-        "method": "messages",
-        "params": {
-          "data": {
-            "contentBlock": {
-              "text": "Inspect the sample dataset",
-              "type": "text",
-            },
-            "event": "content-block-delta",
-            "index": 0,
-          },
-          "namespace": [
-            "tools:synthetic_subagent_2",
-          ],
-          "timestamp": "<timestamp>",
-        },
-        "seq": "<seq>",
-        "type": "event",
-      },
-      "event": "messages",
-      "id": "<event-id>",
-    },
-    {
-      "data": {
-        "eventId": "<event-id>",
-        "method": "messages",
-        "params": {
-          "data": {
-            "contentBlock": {
-              "text": "Inspect the sample dataset",
-              "type": "text",
-            },
-            "event": "content-block-finish",
-            "index": 0,
-          },
-          "namespace": [
-            "tools:synthetic_subagent_2",
-          ],
-          "timestamp": "<timestamp>",
-        },
-        "seq": "<seq>",
-        "type": "event",
-      },
-      "event": "messages",
-      "id": "<event-id>",
-    },
-    {
-      "data": {
-        "eventId": "<event-id>",
-        "method": "messages",
-        "params": {
-          "data": {
-            "event": "message-finish",
-            "reason": "stop",
-          },
-          "namespace": [
-            "tools:synthetic_subagent_2",
-          ],
-          "timestamp": "<timestamp>",
-        },
-        "seq": "<seq>",
-        "type": "event",
-      },
-      "event": "messages",
-      "id": "<event-id>",
-    },
-    {
-      "data": {
-        "eventId": "<event-id>",
-        "method": "values",
-        "params": {
-          "data": {
-            "messages": [
-              {
-                "content": "Inspect the sample dataset",
-                "id": "subagent:synthetic_subagent_2:human",
-                "type": "human",
-              },
-            ],
-          },
-          "namespace": [
-            "tools:synthetic_subagent_2",
           ],
           "timestamp": "<timestamp>",
         },
@@ -1929,195 +1842,6 @@ exports[`protocol v2 snapshots > captures a createDeepAgent transcript snapshot 
             "messages": [
               {
                 "content": "Research completed: reconnect and lifecycle handling need coverage.",
-                "id": "synthetic_tool_synthetic_subagent_1",
-                "name": "task",
-                "status": "success",
-                "tool_call_id": "synthetic_subagent_1",
-                "type": "tool",
-              },
-            ],
-          },
-          "namespace": [],
-          "node": "synthetic_result_synthetic_subagent_1",
-          "timestamp": "<timestamp>",
-        },
-        "seq": "<seq>",
-        "type": "event",
-      },
-      "event": "updates",
-      "id": "<event-id>",
-    },
-    {
-      "data": {
-        "eventId": "<event-id>",
-        "method": "messages",
-        "params": {
-          "data": {
-            "event": "message-start",
-            "messageId": "subagent:synthetic_tool_synthetic_subagent_1",
-          },
-          "namespace": [
-            "tools:synthetic_subagent_1",
-          ],
-          "timestamp": "<timestamp>",
-        },
-        "seq": "<seq>",
-        "type": "event",
-      },
-      "event": "messages",
-      "id": "<event-id>",
-    },
-    {
-      "data": {
-        "eventId": "<event-id>",
-        "method": "messages",
-        "params": {
-          "data": {
-            "contentBlock": {
-              "text": "",
-              "type": "text",
-            },
-            "event": "content-block-start",
-            "index": 0,
-          },
-          "namespace": [
-            "tools:synthetic_subagent_1",
-          ],
-          "timestamp": "<timestamp>",
-        },
-        "seq": "<seq>",
-        "type": "event",
-      },
-      "event": "messages",
-      "id": "<event-id>",
-    },
-    {
-      "data": {
-        "eventId": "<event-id>",
-        "method": "messages",
-        "params": {
-          "data": {
-            "contentBlock": {
-              "text": "Research completed: reconnect and lifecycle handling need coverage.",
-              "type": "text",
-            },
-            "event": "content-block-delta",
-            "index": 0,
-          },
-          "namespace": [
-            "tools:synthetic_subagent_1",
-          ],
-          "timestamp": "<timestamp>",
-        },
-        "seq": "<seq>",
-        "type": "event",
-      },
-      "event": "messages",
-      "id": "<event-id>",
-    },
-    {
-      "data": {
-        "eventId": "<event-id>",
-        "method": "messages",
-        "params": {
-          "data": {
-            "contentBlock": {
-              "text": "Research completed: reconnect and lifecycle handling need coverage.",
-              "type": "text",
-            },
-            "event": "content-block-finish",
-            "index": 0,
-          },
-          "namespace": [
-            "tools:synthetic_subagent_1",
-          ],
-          "timestamp": "<timestamp>",
-        },
-        "seq": "<seq>",
-        "type": "event",
-      },
-      "event": "messages",
-      "id": "<event-id>",
-    },
-    {
-      "data": {
-        "eventId": "<event-id>",
-        "method": "messages",
-        "params": {
-          "data": {
-            "event": "message-finish",
-            "reason": "stop",
-          },
-          "namespace": [
-            "tools:synthetic_subagent_1",
-          ],
-          "timestamp": "<timestamp>",
-        },
-        "seq": "<seq>",
-        "type": "event",
-      },
-      "event": "messages",
-      "id": "<event-id>",
-    },
-    {
-      "data": {
-        "eventId": "<event-id>",
-        "method": "values",
-        "params": {
-          "data": {
-            "messages": [
-              {
-                "content": "Search the web for protocol risks",
-                "id": "subagent:synthetic_subagent_1:human",
-                "type": "human",
-              },
-              {
-                "content": "Research completed: reconnect and lifecycle handling need coverage.",
-                "id": "subagent:synthetic_tool_synthetic_subagent_1",
-                "type": "ai",
-              },
-            ],
-          },
-          "namespace": [
-            "tools:synthetic_subagent_1",
-          ],
-          "timestamp": "<timestamp>",
-        },
-        "seq": "<seq>",
-        "type": "event",
-      },
-      "event": "values",
-      "id": "<event-id>",
-    },
-    {
-      "data": {
-        "eventId": "<event-id>",
-        "method": "lifecycle",
-        "params": {
-          "data": {
-            "event": "completed",
-            "graphName": "tools",
-          },
-          "namespace": [
-            "tools:synthetic_subagent_1",
-          ],
-          "timestamp": "<timestamp>",
-        },
-        "seq": "<seq>",
-        "type": "event",
-      },
-      "event": "lifecycle",
-      "id": "<event-id>",
-    },
-    {
-      "data": {
-        "eventId": "<event-id>",
-        "method": "updates",
-        "params": {
-          "data": {
-            "messages": [
-              {
-                "content": "Research completed: reconnect and lifecycle handling need coverage.",
                 "id": "search-1-final",
                 "name": "researcher",
                 "type": "ai",
@@ -2134,195 +1858,6 @@ exports[`protocol v2 snapshots > captures a createDeepAgent transcript snapshot 
         "type": "event",
       },
       "event": "updates",
-      "id": "<event-id>",
-    },
-    {
-      "data": {
-        "eventId": "<event-id>",
-        "method": "updates",
-        "params": {
-          "data": {
-            "messages": [
-              {
-                "content": "Analysis completed: found 2 sample records.",
-                "id": "synthetic_tool_synthetic_subagent_2",
-                "name": "task",
-                "status": "success",
-                "tool_call_id": "synthetic_subagent_2",
-                "type": "tool",
-              },
-            ],
-          },
-          "namespace": [],
-          "node": "synthetic_result_synthetic_subagent_2",
-          "timestamp": "<timestamp>",
-        },
-        "seq": "<seq>",
-        "type": "event",
-      },
-      "event": "updates",
-      "id": "<event-id>",
-    },
-    {
-      "data": {
-        "eventId": "<event-id>",
-        "method": "messages",
-        "params": {
-          "data": {
-            "event": "message-start",
-            "messageId": "subagent:synthetic_tool_synthetic_subagent_2",
-          },
-          "namespace": [
-            "tools:synthetic_subagent_2",
-          ],
-          "timestamp": "<timestamp>",
-        },
-        "seq": "<seq>",
-        "type": "event",
-      },
-      "event": "messages",
-      "id": "<event-id>",
-    },
-    {
-      "data": {
-        "eventId": "<event-id>",
-        "method": "messages",
-        "params": {
-          "data": {
-            "contentBlock": {
-              "text": "",
-              "type": "text",
-            },
-            "event": "content-block-start",
-            "index": 0,
-          },
-          "namespace": [
-            "tools:synthetic_subagent_2",
-          ],
-          "timestamp": "<timestamp>",
-        },
-        "seq": "<seq>",
-        "type": "event",
-      },
-      "event": "messages",
-      "id": "<event-id>",
-    },
-    {
-      "data": {
-        "eventId": "<event-id>",
-        "method": "messages",
-        "params": {
-          "data": {
-            "contentBlock": {
-              "text": "Analysis completed: found 2 sample records.",
-              "type": "text",
-            },
-            "event": "content-block-delta",
-            "index": 0,
-          },
-          "namespace": [
-            "tools:synthetic_subagent_2",
-          ],
-          "timestamp": "<timestamp>",
-        },
-        "seq": "<seq>",
-        "type": "event",
-      },
-      "event": "messages",
-      "id": "<event-id>",
-    },
-    {
-      "data": {
-        "eventId": "<event-id>",
-        "method": "messages",
-        "params": {
-          "data": {
-            "contentBlock": {
-              "text": "Analysis completed: found 2 sample records.",
-              "type": "text",
-            },
-            "event": "content-block-finish",
-            "index": 0,
-          },
-          "namespace": [
-            "tools:synthetic_subagent_2",
-          ],
-          "timestamp": "<timestamp>",
-        },
-        "seq": "<seq>",
-        "type": "event",
-      },
-      "event": "messages",
-      "id": "<event-id>",
-    },
-    {
-      "data": {
-        "eventId": "<event-id>",
-        "method": "messages",
-        "params": {
-          "data": {
-            "event": "message-finish",
-            "reason": "stop",
-          },
-          "namespace": [
-            "tools:synthetic_subagent_2",
-          ],
-          "timestamp": "<timestamp>",
-        },
-        "seq": "<seq>",
-        "type": "event",
-      },
-      "event": "messages",
-      "id": "<event-id>",
-    },
-    {
-      "data": {
-        "eventId": "<event-id>",
-        "method": "values",
-        "params": {
-          "data": {
-            "messages": [
-              {
-                "content": "Inspect the sample dataset",
-                "id": "subagent:synthetic_subagent_2:human",
-                "type": "human",
-              },
-              {
-                "content": "Analysis completed: found 2 sample records.",
-                "id": "subagent:synthetic_tool_synthetic_subagent_2",
-                "type": "ai",
-              },
-            ],
-          },
-          "namespace": [
-            "tools:synthetic_subagent_2",
-          ],
-          "timestamp": "<timestamp>",
-        },
-        "seq": "<seq>",
-        "type": "event",
-      },
-      "event": "values",
-      "id": "<event-id>",
-    },
-    {
-      "data": {
-        "eventId": "<event-id>",
-        "method": "lifecycle",
-        "params": {
-          "data": {
-            "event": "completed",
-            "graphName": "tools",
-          },
-          "namespace": [
-            "tools:synthetic_subagent_2",
-          ],
-          "timestamp": "<timestamp>",
-        },
-        "seq": "<seq>",
-        "type": "event",
-      },
-      "event": "lifecycle",
       "id": "<event-id>",
     },
     {
@@ -3381,13 +2916,103 @@ exports[`protocol v2 snapshots > captures a createDeepAgent transcript snapshot 
     "type": "success",
   },
   "stateResponse": {
-    "id": 4,
+    "id": "<command-id>",
     "meta": {
-      "appliedThroughSeq": 1,
+      "appliedThroughSeq": 222,
       "sessionId": "<session-id>",
     },
     "result": {
-      "values": {},
+      "checkpoint": {
+        "id": "<uuid>",
+        "ns": "",
+      },
+      "values": {
+        "files": {},
+        "messages": [
+          {
+            "additional_kwargs": {},
+            "content": "Research protocol risks and inspect the sample dataset.",
+            "id": "<uuid>",
+            "response_metadata": {},
+            "type": "human",
+          },
+          {
+            "additional_kwargs": {},
+            "content": "",
+            "id": "deep-orchestrator-tool-call",
+            "invalid_tool_calls": [],
+            "name": "model",
+            "response_metadata": {},
+            "tool_call_chunks": [
+              {
+                "args": "{"description":"Search the web for protocol risks","subagent_type":"researcher"}",
+                "id": "task-1",
+                "index": 0,
+                "name": "task",
+                "type": "tool_call_chunk",
+              },
+              {
+                "args": "{"description":"Inspect the sample dataset","subagent_type":"data-analyst"}",
+                "id": "task-2",
+                "index": 1,
+                "name": "task",
+                "type": "tool_call_chunk",
+              },
+            ],
+            "tool_calls": [
+              {
+                "args": {
+                  "description": "Search the web for protocol risks",
+                  "subagent_type": "researcher",
+                },
+                "id": "task-1",
+                "name": "task",
+                "type": "tool_call",
+              },
+              {
+                "args": {
+                  "description": "Inspect the sample dataset",
+                  "subagent_type": "data-analyst",
+                },
+                "id": "task-2",
+                "name": "task",
+                "type": "tool_call",
+              },
+            ],
+            "type": "ai",
+          },
+          {
+            "additional_kwargs": {},
+            "content": "Research completed: reconnect and lifecycle handling need coverage.",
+            "id": "<uuid>",
+            "name": "task",
+            "response_metadata": {},
+            "tool_call_id": "task-1",
+            "type": "tool",
+          },
+          {
+            "additional_kwargs": {},
+            "content": "Analysis completed: found 2 sample records.",
+            "id": "<uuid>",
+            "name": "task",
+            "response_metadata": {},
+            "tool_call_id": "task-2",
+            "type": "tool",
+          },
+          {
+            "additional_kwargs": {},
+            "content": "Both subagents completed their tasks successfully.",
+            "id": "deep-orchestrator-final",
+            "invalid_tool_calls": [],
+            "name": "model",
+            "response_metadata": {},
+            "tool_call_chunks": [],
+            "tool_calls": [],
+            "type": "ai",
+          },
+        ],
+        "todos": [],
+      },
     },
     "type": "success",
   },
@@ -3404,16 +3029,66 @@ exports[`protocol v2 snapshots > captures a createDeepAgent transcript snapshot 
     "type": "success",
   },
   "treeResponse": {
-    "id": 3,
+    "id": "<command-id>",
     "meta": {
-      "appliedThroughSeq": 1,
+      "appliedThroughSeq": 222,
       "sessionId": "<session-id>",
     },
     "result": {
       "tree": {
+        "children": [
+          {
+            "children": [
+              {
+                "graphName": "tools",
+                "namespace": [
+                  "tools:<uuid>",
+                  "tools:<uuid>",
+                ],
+                "status": "spawned",
+              },
+            ],
+            "graphName": "tools",
+            "namespace": [
+              "tools:<uuid>",
+            ],
+            "status": "spawned",
+          },
+          {
+            "children": [
+              {
+                "graphName": "tools",
+                "namespace": [
+                  "tools:<uuid>",
+                  "tools:<uuid>",
+                ],
+                "status": "spawned",
+              },
+            ],
+            "graphName": "tools",
+            "namespace": [
+              "tools:<uuid>",
+            ],
+            "status": "spawned",
+          },
+          {
+            "graphName": "tools",
+            "namespace": [
+              "tools:task-1",
+            ],
+            "status": "completed",
+          },
+          {
+            "graphName": "tools",
+            "namespace": [
+              "tools:task-2",
+            ],
+            "status": "completed",
+          },
+        ],
         "graphName": "deep_agent",
         "namespace": [],
-        "status": "running",
+        "status": "completed",
       },
     },
     "type": "success",
@@ -4025,13 +3700,37 @@ exports[`protocol v2 snapshots > captures a stategraph transcript snapshot 1`] =
     "type": "success",
   },
   "stateResponse": {
-    "id": 4,
+    "id": "<command-id>",
     "meta": {
-      "appliedThroughSeq": 0,
+      "appliedThroughSeq": 29,
       "sessionId": "<session-id>",
     },
     "result": {
-      "values": {},
+      "checkpoint": {
+        "id": "<uuid>",
+        "ns": "",
+      },
+      "values": {
+        "messages": [
+          {
+            "additional_kwargs": {},
+            "content": "Summarize the protocol draft.",
+            "id": "<uuid>",
+            "response_metadata": {},
+            "type": "human",
+          },
+          {
+            "additional_kwargs": {},
+            "content": "Plan accepted.",
+            "id": "stategraph-message-0",
+            "invalid_tool_calls": [],
+            "response_metadata": {},
+            "tool_call_chunks": [],
+            "tool_calls": [],
+            "type": "ai",
+          },
+        ],
+      },
     },
     "type": "success",
   },
@@ -4048,16 +3747,25 @@ exports[`protocol v2 snapshots > captures a stategraph transcript snapshot 1`] =
     "type": "success",
   },
   "treeResponse": {
-    "id": 3,
+    "id": "<command-id>",
     "meta": {
-      "appliedThroughSeq": 0,
+      "appliedThroughSeq": 29,
       "sessionId": "<session-id>",
     },
     "result": {
       "tree": {
+        "children": [
+          {
+            "graphName": "agent",
+            "namespace": [
+              "agent:<uuid>",
+            ],
+            "status": "spawned",
+          },
+        ],
         "graphName": "stategraph_text",
         "namespace": [],
-        "status": "running",
+        "status": "completed",
       },
     },
     "type": "success",

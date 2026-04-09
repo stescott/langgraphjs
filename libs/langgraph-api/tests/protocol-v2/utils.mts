@@ -310,6 +310,77 @@ export const readWebSocketEventsUntilIdle = async (
 const sleep = (ms: number) =>
   new Promise<void>((resolve) => setTimeout(resolve, ms));
 
+const waitForSseSessionToSettle = async (
+  sessionId: string,
+  eventsResponse: Response,
+  startingCommandId: number
+) => {
+  let commandId = startingCommandId;
+  let treeResponse: ProtocolEnvelope | undefined;
+  const deadline = Date.now() + 15_000;
+  while (Date.now() < deadline) {
+    treeResponse = await sendSessionCommand(sessionId, {
+      id: commandId++,
+      method: "agent.getTree",
+      params: {},
+    });
+    if (treeResponse?.result?.tree?.status !== "running") break;
+    await sleep(100);
+  }
+
+  await sleep(300);
+  const events = await readSseEventsUntilIdle(eventsResponse, 1_000);
+  const stateResponse = await sendSessionCommand(sessionId, {
+    id: commandId++,
+    method: "state.get",
+    params: {},
+  });
+
+  return { treeResponse, stateResponse, events, nextCommandId: commandId };
+};
+
+const waitForWebSocketSessionToSettle = async (
+  socket: WebSocket,
+  reader: BufferedSocket,
+  startingCommandId: number
+) => {
+  let commandId = startingCommandId;
+  let treeResponse: ProtocolEnvelope | undefined;
+  const deadline = Date.now() + 15_000;
+  while (Date.now() < deadline) {
+    socket.send(
+      JSON.stringify({
+        id: commandId,
+        method: "agent.getTree",
+        params: {},
+      })
+    );
+    treeResponse = await reader.next(
+      (payload) => payload.type === "success" && payload.id === commandId
+    );
+    commandId += 1;
+
+    if (treeResponse?.result?.tree?.status !== "running") break;
+    await sleep(100);
+  }
+
+  await sleep(300);
+  const events = await readWebSocketEventsUntilIdle(reader, 1_000);
+
+  socket.send(
+    JSON.stringify({
+      id: commandId,
+      method: "state.get",
+      params: {},
+    })
+  );
+  const stateResponse = await reader.next(
+    (payload) => payload.type === "success" && payload.id === commandId
+  );
+
+  return { treeResponse, stateResponse, events, nextCommandId: commandId + 1 };
+};
+
 const UUID_PATTERN =
   /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi;
 const GENERATED_ID_PATTERN = /019[a-z0-9-]{20,}/gi;
@@ -361,6 +432,17 @@ export const normalizeForSnapshot = (value: unknown): unknown => {
 
 const normalizeTransportString = (value: string) => normalizeEmbeddedIds(value);
 
+const normalizeSnapshotCommandResponse = (value: ProtocolEnvelope | undefined) => {
+  if (value == null || typeof value !== "object") {
+    return value;
+  }
+
+  return {
+    ...value,
+    ...(typeof value.id === "number" ? { id: "<command-id>" } : {}),
+  };
+};
+
 export const normalizeForTransportParity = (value: unknown): unknown => {
   if (typeof value === "string") {
     return normalizeTransportString(value);
@@ -409,25 +491,18 @@ export const collectProtocolTranscript = async (options: {
     options.threadId,
     2
   );
-  const treeResponse = await sendSessionCommand(sessionId, {
-    id: 3,
-    method: "agent.getTree",
-    params: {},
-  });
-  const stateResponse = await sendSessionCommand(sessionId, {
-    id: 4,
-    method: "state.get",
-    params: {},
-  });
-
-  const events = await readSseEventsUntilIdle(eventsResponse);
+  const { treeResponse, stateResponse, events } = await waitForSseSessionToSettle(
+    sessionId,
+    eventsResponse,
+    3
+  );
 
   return normalizeForSnapshot({
     openResponse,
     subscribeResponse,
     runResponse,
-    treeResponse,
-    stateResponse,
+    treeResponse: normalizeSnapshotCommandResponse(treeResponse),
+    stateResponse: normalizeSnapshotCommandResponse(stateResponse),
     events: events.map((event) => ({
       event: event.event,
       id: event.id != null ? "<event-id>" : undefined,
@@ -447,25 +522,11 @@ export const collectSseParityTranscript = async (options: {
 
   await subscribeToChannels(sessionId, options.channels, commandId++);
   await runSession(sessionId, options.input, options.threadId, commandId++);
-  let treeResponse: ProtocolEnvelope | undefined;
-  const deadline = Date.now() + 15_000;
-  while (Date.now() < deadline) {
-    treeResponse = await sendSessionCommand(sessionId, {
-      id: commandId++,
-      method: "agent.getTree",
-      params: {},
-    });
-    if (treeResponse?.result?.tree?.status !== "running") break;
-    await sleep(100);
-  }
-
-  await sleep(150);
-  const events = await readSseEventsUntilIdle(eventsResponse);
-  const stateResponse = await sendSessionCommand(sessionId, {
-    id: commandId++,
-    method: "state.get",
-    params: {},
-  });
+  const { treeResponse, stateResponse, events } = await waitForSseSessionToSettle(
+    sessionId,
+    eventsResponse,
+    commandId
+  );
 
   return normalizeForTransportParity({
     tree: treeResponse?.result?.tree,
@@ -519,38 +580,12 @@ export const collectWebSocketParityTranscript = async (options: {
     );
     commandId += 1;
 
-    let treeResponse: ProtocolEnvelope | undefined;
-    const deadline = Date.now() + 15_000;
-    while (Date.now() < deadline) {
-      socket.send(
-        JSON.stringify({
-          id: commandId,
-          method: "agent.getTree",
-          params: {},
-        })
+    const { treeResponse, stateResponse, events } =
+      await waitForWebSocketSessionToSettle(
+        socket,
+        reader,
+        commandId
       );
-      treeResponse = await reader.next(
-        (payload) => payload.type === "success" && payload.id === commandId
-      );
-      commandId += 1;
-
-      if (treeResponse?.result?.tree?.status !== "running") break;
-      await sleep(100);
-    }
-
-    await sleep(150);
-    const events = await readWebSocketEventsUntilIdle(reader, 1_000);
-
-    socket.send(
-      JSON.stringify({
-        id: commandId,
-        method: "state.get",
-        params: {},
-      })
-    );
-    const stateResponse = await reader.next(
-      (payload) => payload.type === "success" && payload.id === commandId
-    );
 
     return normalizeForTransportParity({
       tree: treeResponse?.result?.tree,
