@@ -1,11 +1,15 @@
-import { ProtocolClient } from "@langchain/client";
+import {
+  ProtocolClient,
+  ProtocolSseTransportAdapter,
+  type ProtocolRequestHook,
+  ProtocolWebSocketTransportAdapter,
+} from "@langchain/client";
 import type { CapabilityAdvertisement, Channel } from "@langchain/protocol";
 import type {
   Client,
   StreamMode,
   StreamProtocol,
 } from "@langchain/langgraph-sdk";
-import type { RequestHook } from "@langchain/langgraph-sdk/client";
 import type { EventStreamEvent } from "@langchain/langgraph-sdk/ui";
 import {
   ProtocolEventAdapter,
@@ -14,15 +18,13 @@ import {
   type ProtocolEventMessage,
 } from "@langchain/langgraph-sdk/utils";
 import type { StreamRuntime } from "../types.js";
-import { ProtocolSseTransportAdapter } from "./http-transport.js";
-import { ProtocolWebSocketTransportAdapter } from "./websocket-transport.js";
 
 type HeaderValue = string | undefined | null;
 
 type RunsClientInternals = {
   apiUrl?: string;
   defaultHeaders?: Record<string, HeaderValue>;
-  onRequest?: RequestHook;
+  onRequest?: ProtocolRequestHook;
   asyncCaller?: {
     fetch: typeof fetch;
   };
@@ -107,7 +109,7 @@ function getProtocolConfig(
 ): {
   apiUrl: string;
   defaultHeaders?: Record<string, HeaderValue>;
-  onRequest?: RequestHook;
+  onRequest?: ProtocolRequestHook;
   fetch?: typeof fetch;
 } {
   const runsClient = client.runs as unknown as RunsClientInternals;

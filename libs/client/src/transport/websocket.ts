@@ -1,134 +1,51 @@
-import type { RequestHook } from "@langchain/langgraph-sdk/client";
+import { AsyncQueue } from "./queue.js";
 import type {
-  Command,
-  CommandResponse,
-  ErrorResponse,
   Message,
   SessionOpenParams,
   SessionResult,
+  Command,
+  CommandResponse,
+  ErrorResponse
 } from "@langchain/protocol";
-import type { TransportAdapter } from "@langchain/client";
 
-type HeaderValue = string | undefined | null;
+import { toWebSocketUrl, isRecord, hasHeaders, toError } from "./utils.js";
+import type {
+  HeaderValue,
+  ProtocolRequestHook,
+  PendingResponse,
+  ProtocolWebSocketTransportOptions,
+} from "./types.js";
+import type { TransportAdapter } from "../transport.js";
 
-type QueueResult<T> =
-  | { done: false; value: T }
-  | { done: true; value: undefined };
-
-class AsyncQueue<T> {
-  private readonly values: T[] = [];
-  private readonly waiters: Array<(result: QueueResult<T>) => void> = [];
-  private readonly rejecters: Array<(error: Error) => void> = [];
-  private closed = false;
-  private error: Error | null = null;
-
-  push(value: T): void {
-    if (this.closed) {
-      return;
-    }
-
-    const waiter = this.waiters.shift();
-    this.rejecters.shift();
-    if (waiter) {
-      waiter({ done: false, value });
-      return;
-    }
-
-    this.values.push(value);
-  }
-
-  close(error?: unknown): void {
-    if (this.closed) {
-      return;
-    }
-
-    this.closed = true;
-    this.error =
-      error == null
-        ? null
-        // oxlint-disable-next-line no-instanceof/no-instanceof
-        : error instanceof Error
-          ? error
-          : new Error(String(error));
-
-    if (this.error) {
-      for (const rejecter of this.rejecters.splice(0)) {
-        rejecter(this.error);
-      }
-      this.waiters.length = 0;
-      return;
-    }
-
-    for (const waiter of this.waiters.splice(0)) {
-      waiter({ done: true, value: undefined });
-    }
-    this.rejecters.length = 0;
-  }
-
-  async shift(): Promise<QueueResult<T>> {
-    if (this.values.length > 0) {
-      return { done: false, value: this.values.shift() as T };
-    }
-
-    if (this.error) {
-      throw this.error;
-    }
-
-    if (this.closed) {
-      return { done: true, value: undefined };
-    }
-
-    return await new Promise<QueueResult<T>>((resolve, reject) => {
-      this.waiters.push(resolve);
-      this.rejecters.push(reject);
-    });
-  }
-}
-
-type PendingResponse = {
-  resolve: (response: CommandResponse | ErrorResponse) => void;
-  reject: (error: Error) => void;
-};
-
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === "object" && value !== null;
-
-const toError = (error: unknown) =>
-  // oxlint-disable-next-line no-instanceof/no-instanceof
-  error instanceof Error ? error : new Error(String(error));
-
-const toWebSocketUrl = (apiUrl: string): string => {
-  const url = new URL(apiUrl);
-  url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
-  url.pathname = "/v2/runs";
-  url.search = "";
-  url.hash = "";
-  return url.toString();
-};
-
-const hasHeaders = (headers?: Record<string, HeaderValue>) =>
-  Object.values(headers ?? {}).some((value) => value != null);
-
-export interface ProtocolWebSocketTransportOptions {
-  apiUrl: string;
-  defaultHeaders?: Record<string, HeaderValue>;
-  onRequest?: RequestHook;
-  webSocketFactory?: (url: string) => WebSocket;
-}
-
+/**
+ * Transport adapter that speaks the protocol over a bidirectional WebSocket.
+ */
 export class ProtocolWebSocketTransportAdapter implements TransportAdapter {
   sessionId: string | null = null;
-  
+
   private readonly queue = new AsyncQueue<Message>();
+
   private readonly apiUrl: string;
+
   private readonly defaultHeaders?: Record<string, HeaderValue>;
-  private readonly onRequest?: RequestHook;
+
+  private readonly onRequest?: ProtocolRequestHook;
+
   private readonly webSocketFactory: (url: string) => WebSocket;
+
   private readonly pending = new Map<number, PendingResponse>();
+
   private socket: WebSocket | null = null;
+
   private closed = false;
+
   private intentionalClose = false;
 
+  /**
+   * Creates a new WebSocket transport adapter.
+   *
+   * @param options - Transport configuration including API URL and socket factory.
+   */
   constructor(options: ProtocolWebSocketTransportOptions) {
     this.apiUrl = options.apiUrl;
     this.defaultHeaders = options.defaultHeaders;
@@ -137,6 +54,12 @@ export class ProtocolWebSocketTransportAdapter implements TransportAdapter {
       options.webSocketFactory ?? ((url) => new WebSocket(url));
   }
 
+  /**
+   * Opens the protocol socket and negotiates the session with `session.open`.
+   *
+   * @param params - Session open payload sent to the server.
+   * @returns The opened session metadata.
+   */
   async open(params: SessionOpenParams): Promise<SessionResult> {
     this.assertBrowserSafeTransportConfig();
 
@@ -187,12 +110,23 @@ export class ProtocolWebSocketTransportAdapter implements TransportAdapter {
     return response.result as SessionResult;
   }
 
+  /**
+   * Sends a protocol command across the active WebSocket connection.
+   *
+   * @param command - Protocol command to send.
+   * @returns The command response returned over the socket.
+   */
   async send(
     command: Command,
   ): Promise<CommandResponse | ErrorResponse | void> {
     return await this.sendCommand(command);
   }
 
+  /**
+   * Exposes socket-delivered protocol events as an async iterable.
+   *
+   * @returns Async iterable over incoming protocol messages.
+   */
   events(): AsyncIterable<Message> {
     const queue = this.queue;
     return {
@@ -206,6 +140,11 @@ export class ProtocolWebSocketTransportAdapter implements TransportAdapter {
     };
   }
 
+  /**
+   * Closes the socket connection and rejects any pending commands.
+   *
+   * @returns A promise that resolves once the socket has been closed.
+   */
   async close(): Promise<void> {
     if (this.closed) {
       return;
@@ -250,6 +189,9 @@ export class ProtocolWebSocketTransportAdapter implements TransportAdapter {
     });
   }
 
+  /**
+   * Guards against unsupported browser-only configuration on WebSockets.
+   */
   private assertBrowserSafeTransportConfig(): void {
     if (hasHeaders(this.defaultHeaders) || this.onRequest != null) {
       throw new Error(
@@ -258,6 +200,12 @@ export class ProtocolWebSocketTransportAdapter implements TransportAdapter {
     }
   }
 
+  /**
+   * Sends a command and waits for the corresponding WebSocket response.
+   *
+   * @param command - Protocol command to send.
+   * @returns The matched success or error response.
+   */
   private async sendCommand(
     command: Command,
   ): Promise<CommandResponse | ErrorResponse> {
@@ -280,6 +228,12 @@ export class ProtocolWebSocketTransportAdapter implements TransportAdapter {
     );
   }
 
+  /**
+   * Parses incoming socket frames and routes them to pending commands or the
+   * event queue.
+   *
+   * @param event - Raw WebSocket message event.
+   */
   private readonly handleMessage = (event: MessageEvent): void => {
     let payload: unknown;
     try {
@@ -306,6 +260,10 @@ export class ProtocolWebSocketTransportAdapter implements TransportAdapter {
     }
   };
 
+  /**
+   * Handles socket closure and propagates errors when the closure was
+   * unexpected.
+   */
   private readonly handleClose = (): void => {
     this.socket = null;
 
@@ -322,6 +280,9 @@ export class ProtocolWebSocketTransportAdapter implements TransportAdapter {
     this.queue.close(error);
   };
 
+  /**
+   * Handles low-level socket errors and rejects pending work.
+   */
   private readonly handleSocketError = (): void => {
     if (this.closed || this.intentionalClose) {
       return;

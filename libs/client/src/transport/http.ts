@@ -1,177 +1,45 @@
-import {
-  BytesLineDecoder,
-  IterableReadableStream,
-  SSEDecoder,
-} from "@langchain/langgraph-sdk/utils";
-import type { RequestHook } from "@langchain/langgraph-sdk/client";
+import { AsyncQueue } from "./queue.js";
 import type {
-  Command,
-  CommandResponse,
-  ErrorResponse,
   Message,
   SessionOpenParams,
   SessionResult,
+  Command,
+  CommandResponse,
+  ErrorResponse
 } from "@langchain/protocol";
-import type { TransportAdapter } from "@langchain/client";
 
-type HeaderValue = string | undefined | null;
+import type { HeaderValue, ProtocolRequestHook, ProtocolSseTransportOptions } from "./types.js";
+import type { TransportAdapter } from "../transport.js";
+import { toAbsoluteUrl, isRecord, mergeHeaders, toError, isProtocolResponse } from "./utils.js";
+import { BytesLineDecoder, SSEDecoder } from "./decoder.js";
+import { IterableReadableStream } from "./stream.js";
 
-type QueueResult<T> =
-  | { done: false; value: T }
-  | { done: true; value: undefined };
-
-class AsyncQueue<T> {
-  private readonly values: T[] = [];
-  private readonly waiters: Array<(result: QueueResult<T>) => void> = [];
-  private readonly rejecters: Array<(error: Error) => void> = [];
-  private closed = false;
-  private error: Error | null = null;
-
-  push(value: T): void {
-    if (this.closed) {
-      return;
-    }
-
-    const waiter = this.waiters.shift();
-    const rejecter = this.rejecters.shift();
-    if (waiter) {
-      rejecter;
-      waiter({ done: false, value });
-      return;
-    }
-
-    this.values.push(value);
-  }
-
-  close(error?: unknown): void {
-    if (this.closed) {
-      return;
-    }
-
-    this.closed = true;
-    this.error =
-      error == null
-        ? null
-        : error instanceof Error
-          ? error
-          : new Error(String(error));
-
-    if (this.error) {
-      for (const rejecter of this.rejecters.splice(0)) {
-        rejecter(this.error);
-      }
-      this.waiters.length = 0;
-      return;
-    }
-
-    for (const waiter of this.waiters.splice(0)) {
-      waiter({ done: true, value: undefined });
-    }
-    this.rejecters.length = 0;
-  }
-
-  async shift(): Promise<QueueResult<T>> {
-    if (this.values.length > 0) {
-      return { done: false, value: this.values.shift() as T };
-    }
-
-    if (this.error) {
-      throw this.error;
-    }
-
-    if (this.closed) {
-      return { done: true, value: undefined };
-    }
-
-    return await new Promise<QueueResult<T>>((resolve, reject) => {
-      this.waiters.push(resolve);
-      this.rejecters.push(reject);
-    });
-  }
-}
-
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === "object" && value !== null;
-
-const toAbsoluteUrl = (apiUrl: string, path: string) =>
-  new URL(path, apiUrl.endsWith("/") ? apiUrl : `${apiUrl}/`);
-
-const toError = (error: unknown) =>
-  error instanceof Error ? error : new Error(String(error));
-
-function mergeHeaders(
-  ...headerGroups: Array<
-    | HeadersInit
-    | Record<string, HeaderValue>
-    | undefined
-    | null
-  >
-): Headers {
-  const merged = new Headers();
-
-  for (const group of headerGroups) {
-    if (!group) {
-      continue;
-    }
-
-    if (group instanceof Headers) {
-      group.forEach((value, key) => {
-        merged.set(key, value);
-      });
-      continue;
-    }
-
-    if (Array.isArray(group)) {
-      for (const [key, value] of group) {
-        if (value == null) {
-          merged.delete(key);
-        } else {
-          merged.set(key, value);
-        }
-      }
-      continue;
-    }
-
-    for (const [key, value] of Object.entries(group)) {
-      if (value == null) {
-        merged.delete(key);
-      } else {
-        merged.set(key, value);
-      }
-    }
-  }
-
-  return merged;
-}
-
-function isProtocolResponse(
-  value: unknown,
-): value is CommandResponse | ErrorResponse {
-  return (
-    isRecord(value) &&
-    typeof value.type === "string" &&
-    (value.type === "success" || value.type === "error")
-  );
-}
-
-export interface ProtocolSseTransportOptions {
-  apiUrl: string;
-  defaultHeaders?: Record<string, HeaderValue>;
-  onRequest?: RequestHook;
-  fetch?: typeof fetch;
-  fetchFactory?: () => typeof fetch | Promise<typeof fetch>;
-}
-
+/**
+ * Transport adapter that speaks the protocol over HTTP commands plus an SSE
+ * event stream.
+ */
 export class ProtocolSseTransportAdapter implements TransportAdapter {
   private readonly queue = new AsyncQueue<Message>();
+
   private readonly fetchImpl: typeof fetch;
+
   private readonly apiUrl: string;
+
   private readonly defaultHeaders: Record<string, HeaderValue>;
-  private readonly onRequest?: RequestHook;
+
+  private readonly onRequest?: ProtocolRequestHook;
+
   private sessionId: string | null = null;
+
   private eventAbortController: AbortController | null = null;
+
   private closed = false;
 
+  /**
+   * Creates a new SSE transport adapter.
+   *
+   * @param options - Transport configuration including API URL and request hooks.
+   */
   constructor(options: ProtocolSseTransportOptions) {
     this.fetchImpl = options.fetch ?? fetch;
     this.apiUrl = options.apiUrl;
@@ -182,6 +50,11 @@ export class ProtocolSseTransportAdapter implements TransportAdapter {
 
   private readonly fetchFactory?: () => typeof fetch | Promise<typeof fetch>;
 
+  /**
+   * Resolves the fetch implementation used for outbound HTTP requests.
+   *
+   * @returns The fetch implementation to use.
+   */
   private async resolveFetch(): Promise<typeof fetch> {
     if (this.fetchFactory) {
       return await this.fetchFactory();
@@ -189,6 +62,12 @@ export class ProtocolSseTransportAdapter implements TransportAdapter {
     return this.fetchImpl;
   }
 
+  /**
+   * Opens a protocol session and starts the background SSE event stream.
+   *
+   * @param params - Session open payload sent to the server.
+   * @returns The opened session metadata.
+   */
   async open(params: SessionOpenParams): Promise<SessionResult> {
     const response = await this.request("/v2/sessions", {
       method: "POST",
@@ -225,6 +104,12 @@ export class ProtocolSseTransportAdapter implements TransportAdapter {
     return payload.result as SessionResult;
   }
 
+  /**
+   * Sends a protocol command to the active session.
+   *
+   * @param command - Protocol command to send.
+   * @returns An immediate protocol response when one is returned by the server.
+   */
   async send(
     command: Command,
   ): Promise<CommandResponse | ErrorResponse | void> {
@@ -250,6 +135,11 @@ export class ProtocolSseTransportAdapter implements TransportAdapter {
     return payload;
   }
 
+  /**
+   * Exposes the server event stream as an async iterable of protocol messages.
+   *
+   * @returns Async iterable over incoming protocol messages.
+   */
   events(): AsyncIterable<Message> {
     const queue = this.queue;
     return {
@@ -263,6 +153,11 @@ export class ProtocolSseTransportAdapter implements TransportAdapter {
     };
   }
 
+  /**
+   * Closes the adapter, aborts the SSE stream, and deletes the remote session.
+   *
+   * @returns A promise that resolves after cleanup completes.
+   */
   async close(): Promise<void> {
     if (this.closed) {
       return;
@@ -285,6 +180,12 @@ export class ProtocolSseTransportAdapter implements TransportAdapter {
     }).catch(() => undefined);
   }
 
+  /**
+   * Opens the SSE endpoint and forwards parsed protocol events into the queue.
+   *
+   * @param path - Absolute or relative events endpoint path.
+   * @returns A promise that resolves once the event loop has started.
+   */
   private async startEventsLoop(path: string): Promise<void> {
     this.eventAbortController?.abort();
     this.eventAbortController = new AbortController();
@@ -298,6 +199,11 @@ export class ProtocolSseTransportAdapter implements TransportAdapter {
     const readable =
       response.body ??
       new ReadableStream<Uint8Array>({
+        /**
+         * Closes the fallback stream immediately when no body is available.
+         *
+         * @param controller - Stream controller for the fallback stream.
+         */
         start(controller) {
           controller.close();
         },
@@ -331,6 +237,13 @@ export class ProtocolSseTransportAdapter implements TransportAdapter {
     })();
   }
 
+  /**
+   * Performs an HTTP request against the protocol server.
+   *
+   * @param path - Absolute or relative request path.
+   * @param init - Fetch options for the request.
+   * @returns The successful HTTP response.
+   */
   private async request(
     path: string,
     init: RequestInit,

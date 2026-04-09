@@ -3,9 +3,9 @@
 Typed runtime client for the LangChain session-based streaming protocol.
 
 This package is the low-level building block for talking to the protocol over
-any transport you provide. It is designed for SDK authors, runtime integrators,
-and advanced applications that want direct access to typed protocol commands,
-events, subscriptions, and message assembly.
+custom or built-in transports. It is designed for SDK authors, runtime
+integrators, and advanced applications that want direct access to typed
+protocol commands, events, subscriptions, and message assembly.
 
 If you want a higher-level API client for LangGraph servers, use
 `@langchain/langgraph-sdk` instead. If you want React bindings on top of this
@@ -19,7 +19,9 @@ pnpm add @langchain/client @langchain/protocol
 
 ## What You Get
 
-- `ProtocolClient` to open a protocol session over a custom transport
+- `ProtocolClient` to open a protocol session over a custom or built-in transport
+- `ProtocolSseTransportAdapter` for HTTP commands plus SSE event delivery
+- `ProtocolWebSocketTransportAdapter` for bidirectional WebSocket delivery
 - `Session` with typed command helpers and capability checks
 - `SubscriptionHandle` for raw protocol events
 - `MessageSubscriptionHandle` for fully assembled message outputs
@@ -33,6 +35,7 @@ pnpm add @langchain/client @langchain/protocol
 Use `@langchain/client` when you need to:
 
 - implement a custom protocol transport
+- reuse built-in protocol SSE or WebSocket transports in another SDK/runtime
 - consume the session protocol directly instead of going through a REST SDK
 - build a UI or runtime that needs typed event subscriptions
 - reconstruct final messages from streamed `messages` events
@@ -47,7 +50,7 @@ Reach for a higher-level package when you want:
 
 At a high level:
 
-1. implement `TransportAdapter`
+1. choose a built-in transport or implement `TransportAdapter`
 2. create a `ProtocolClient`
 3. open a `Session`
 4. subscribe to channels
@@ -55,51 +58,23 @@ At a high level:
 6. close subscriptions and the session when finished
 
 ```ts
-import { ProtocolClient, type TransportAdapter } from "@langchain/client";
-import type {
-  Command,
-  CommandResponse,
-  ErrorResponse,
-  Message,
-  SessionOpenParams,
-  SessionResult,
-} from "@langchain/protocol";
-
-class MyTransportAdapter implements TransportAdapter {
-  async open(params: SessionOpenParams): Promise<SessionResult> {
-    // Perform the transport-specific session open handshake here.
-    void params;
-    throw new Error("Implement open()");
-  }
-
-  async send(
-    command: Command,
-  ): Promise<CommandResponse | ErrorResponse | void> {
-    // Return a response immediately for request/response transports,
-    // or return undefined if the response will arrive later via events().
-    void command;
-    throw new Error("Implement send()");
-  }
-
-  async *events(): AsyncIterable<Message> {
-    // Yield both protocol events and deferred command responses.
-    throw new Error("Implement events()");
-  }
-
-  async close(): Promise<void> {
-    // Tear down sockets, streams, or in-process resources here.
-  }
-}
+import {
+  ProtocolClient,
+  ProtocolSseTransportAdapter,
+} from "@langchain/client";
 
 const client = new ProtocolClient(
-  () => new MyTransportAdapter(),
+  () =>
+    new ProtocolSseTransportAdapter({
+      apiUrl: "http://localhost:2024",
+    }),
   { eventBufferSize: 1024 },
 );
 
 const session = await client.open({
   protocolVersion: "0.3.0",
   target: { kind: "agent", id: "my-agent" },
-  preferredTransports: ["websocket"],
+  preferredTransports: ["sse-http"],
 });
 
 const subscription = await session.subscribe(["messages", "lifecycle"]);
@@ -130,6 +105,9 @@ try {
   await session.close().catch(() => undefined);
 }
 ```
+
+If you need a non-standard runtime or transport layer, you can still implement
+`TransportAdapter` yourself and pass it to `ProtocolClient`.
 
 ## Core Types
 
@@ -216,10 +194,76 @@ Semantics:
   normal events and any deferred command responses
 - `close()` should release all transport resources
 
-For real transport implementations, see the reference adapters in:
+Built-in transport implementations include:
 
-- `libs/sdk-react/src/stream-runtime/protocol/http-transport.ts`
-- `libs/sdk-react/src/stream-runtime/protocol/websocket-transport.ts`
+- `ProtocolSseTransportAdapter`
+- `ProtocolWebSocketTransportAdapter`
+
+### Built-In Protocol Transports
+
+`@langchain/client` ships reusable protocol-native transport adapters so
+other SDKs do not need to reimplement the session handshake and event-stream
+parsing logic.
+
+#### `ProtocolSseTransportAdapter`
+
+Use `ProtocolSseTransportAdapter` when your environment can issue HTTP requests
+and consume `text/event-stream` responses:
+
+```ts
+import {
+  ProtocolClient,
+  ProtocolSseTransportAdapter,
+} from "@langchain/client";
+
+const client = new ProtocolClient(
+  () =>
+    new ProtocolSseTransportAdapter({
+      apiUrl: "http://localhost:2024",
+      defaultHeaders: {
+        Authorization: `Bearer ${process.env.API_KEY}`,
+      },
+    }),
+);
+```
+
+Options:
+
+- `apiUrl`
+- `defaultHeaders`
+- `onRequest`
+- `fetch`
+- `fetchFactory`
+
+#### `ProtocolWebSocketTransportAdapter`
+
+Use `ProtocolWebSocketTransportAdapter` when the server and runtime prefer a
+single bidirectional connection:
+
+```ts
+import {
+  ProtocolClient,
+  ProtocolWebSocketTransportAdapter,
+} from "@langchain/client";
+
+const client = new ProtocolClient(
+  () =>
+    new ProtocolWebSocketTransportAdapter({
+      apiUrl: "http://localhost:2024",
+    }),
+);
+```
+
+Options:
+
+- `apiUrl`
+- `defaultHeaders`
+- `onRequest`
+- `webSocketFactory`
+
+In browsers, standard `WebSocket` connections do not support arbitrary custom
+headers. For that reason, the built-in WebSocket adapter rejects
+`defaultHeaders` and `onRequest` when it is using the platform socket API.
 
 ## Session Lifecycle
 

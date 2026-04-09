@@ -13,16 +13,12 @@ vi.mock("@langchain/client", () => {
     constructor(_transportFactory: unknown) {}
   }
 
-  return { ProtocolClient: MockProtocolClient };
+  return {
+    ProtocolClient: MockProtocolClient,
+    ProtocolSseTransportAdapter: vi.fn(),
+    ProtocolWebSocketTransportAdapter: vi.fn(),
+  };
 });
-
-vi.mock("./http-transport.js", () => ({
-  ProtocolSseTransportAdapter: vi.fn(),
-}));
-
-vi.mock("./websocket-transport.js", () => ({
-  ProtocolWebSocketTransportAdapter: vi.fn(),
-}));
 
 import { ProtocolStreamRuntime } from "./runtime.js";
 
