@@ -359,6 +359,28 @@ export class SubagentManager<ToolCall = DefaultToolCall> {
   }
 
   /**
+   * Bind a subgraph namespace ID directly to a known tool call ID.
+   *
+   * This is used when a stream event already carries both identifiers, such as
+   * protocol tool events that include an internal namespace and the public
+   * `toolCallId` for the delegated task.
+   *
+   * @param namespaceId - The namespace ID (pregel task ID) from the subgraph.
+   * @param toolCallId - The tool call ID associated with the delegated task.
+   * @param options - Optional namespace metadata to attach immediately.
+   */
+  bindNamespaceToToolCall(
+    namespaceId: string,
+    toolCallId: string,
+    options?: {
+      namespace?: string[];
+    }
+  ): void {
+    this.namespaceToToolCallId.set(namespaceId, toolCallId);
+    this.markRunning(toolCallId, options);
+  }
+
+  /**
    * Check if a tool call is a subagent invocation.
    */
   isSubagentToolCall(toolName: string): boolean {

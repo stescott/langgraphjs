@@ -67,6 +67,7 @@ type AdaptedStreamEvent = {
 type ProtocolMessageState = {
   id: string;
   metadata?: Record<string, unknown>;
+  messageType?: "ai" | "human" | "system" | "function" | "remove";
   emittedChunks: number;
   textByIndex: Map<number, string>;
   reasoningByIndex: Map<number, string>;
@@ -175,6 +176,56 @@ const createAiChunk = (
     invalid_tool_calls: [],
     ...fields,
   }) as Message;
+
+const getProtocolMessageTypeFromMessageId = (
+  messageId: string
+): ProtocolMessageState["messageType"] => {
+  if (messageId.endsWith(":human")) return "human";
+  if (messageId.endsWith(":system")) return "system";
+  if (messageId.endsWith(":function")) return "function";
+  if (messageId.endsWith(":remove")) return "remove";
+  if (messageId.endsWith(":ai")) return "ai";
+  return undefined;
+};
+
+const createMessageChunk = (
+  messageId: string,
+  messageType: ProtocolMessageState["messageType"],
+  fields: Record<string, unknown>
+): Message => {
+  const base = {
+    id: messageId,
+    content: "",
+    additional_kwargs: {},
+    response_metadata: {},
+    ...fields,
+  };
+
+  switch (messageType) {
+    case "human":
+      return {
+        type: "human",
+        ...base,
+      } as Message;
+    case "system":
+      return {
+        type: "system",
+        ...base,
+      } as Message;
+    case "function":
+      return {
+        type: "function",
+        ...base,
+      } as Message;
+    case "remove":
+      return {
+        type: "remove",
+        ...base,
+      } as Message;
+    default:
+      return createAiChunk(messageId, fields);
+  }
+};
 
 const asProtocolChannel = (
   mode: StreamMode
@@ -381,6 +432,7 @@ export class ProtocolEventAdapter {
           metadata: isRecord(data.metadata)
             ? (data.metadata as Record<string, unknown>)
             : undefined,
+          messageType: getProtocolMessageTypeFromMessageId(messageId),
           emittedChunks: 0,
           textByIndex: new Map(),
           reasoningByIndex: new Map(),
@@ -420,7 +472,7 @@ export class ProtocolEventAdapter {
             this.createMessageTupleEvent(
               event.eventId,
               namespace,
-              createAiChunk(state.id, {
+              createMessageChunk(state.id, state.messageType, {
                 content: [],
                 response_metadata: isRecord(data.metadata) ? data.metadata : {},
                 usage_metadata: usage,
@@ -496,7 +548,7 @@ export class ProtocolEventAdapter {
         this.createMessageTupleEvent(
           event.eventId,
           namespace,
-          createAiChunk(state.id, { content: delta }),
+          createMessageChunk(state.id, state.messageType, { content: delta }),
           metadata
         ),
       ];
@@ -527,7 +579,7 @@ export class ProtocolEventAdapter {
         this.createMessageTupleEvent(
           event.eventId,
           namespace,
-          createAiChunk(state.id, {
+          createMessageChunk(state.id, state.messageType, {
             content: [{ type: "reasoning", reasoning: delta }],
           }),
           metadata

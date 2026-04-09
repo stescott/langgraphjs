@@ -1004,6 +1004,130 @@ describe("RunProtocolSession", () => {
     ]);
   });
 
+  it("remaps internal subgraph message namespaces onto task tool-call namespaces", async () => {
+    const sent: unknown[] = [];
+    const session = createSession(sent);
+    await session.start();
+    sent.length = 0;
+
+    await session.handleCommand(
+      JSON.stringify({
+        id: 1,
+        method: "subscription.subscribe",
+        params: { channels: ["messages", "updates", "values", "lifecycle"] },
+      })
+    );
+    sent.length = 0;
+
+    await session.ingestSourceEvent({
+      id: "1",
+      event: "updates",
+      data: {
+        model_request: {
+          messages: [
+            {
+              id: "ai_1",
+              type: "ai",
+              content: "",
+              tool_calls: [
+                {
+                  id: "call_123",
+                  name: "task",
+                  args: {
+                    description: "Research protocol details",
+                    subagent_type: "protocol-researcher",
+                  },
+                  type: "tool_call",
+                },
+              ],
+            },
+          ],
+        },
+      },
+    });
+    sent.length = 0;
+
+    await session.ingestSourceEvent({
+      id: "2",
+      event: "messages|tools:internal_worker_1|model_request:abc",
+      data: [
+        {
+          id: "internal_human_1",
+          type: "human",
+          content: "Research protocol details",
+        },
+        {},
+      ],
+    });
+    await session.ingestSourceEvent({
+      id: "3",
+      event: "messages|tools:internal_worker_1|model_request:abc",
+      data: [
+        {
+          id: "internal_ai_1",
+          type: "ai",
+          content: "timestamp",
+        },
+        {},
+      ],
+    });
+
+    const events = sent.filter(
+      (message): message is Record<string, unknown> =>
+        typeof message === "object" &&
+        message != null &&
+        (message as { type?: string }).type === "event"
+    );
+    const messageEvents = events.filter((event) => event.method === "messages");
+
+    expect(messageEvents).toEqual([
+      {
+        type: "event",
+        eventId: expect.any(String),
+        seq: expect.any(Number),
+        method: "messages",
+        params: {
+          namespace: ["tools:call_123", "model_request:abc"],
+          timestamp: expect.any(Number),
+          data: {
+            event: "message-start",
+            messageId: "internal_ai_1",
+          },
+        },
+      },
+      {
+        type: "event",
+        eventId: expect.any(String),
+        seq: expect.any(Number),
+        method: "messages",
+        params: {
+          namespace: ["tools:call_123", "model_request:abc"],
+          timestamp: expect.any(Number),
+          data: {
+            event: "content-block-start",
+            index: 0,
+            contentBlock: { type: "text", text: "" },
+          },
+        },
+      },
+      {
+        type: "event",
+        eventId: expect.any(String),
+        seq: expect.any(Number),
+        method: "messages",
+        params: {
+          namespace: ["tools:call_123", "model_request:abc"],
+          timestamp: expect.any(Number),
+          data: {
+            event: "content-block-delta",
+            index: 0,
+            contentBlock: { type: "text", text: "timestamp" },
+          },
+        },
+      },
+    ]);
+  });
+
   it("returns an agent tree built from observed namespaces", async () => {
     const sent: unknown[] = [];
     const session = createSession(sent);

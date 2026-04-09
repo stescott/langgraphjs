@@ -91,8 +91,7 @@ export const hasModelRequestActivity = (namespace: string[]) =>
   namespace.some((segment) => segment.startsWith("model_request:"));
 
 export const isToolCallNamespace = (toolCallId: string) =>
-  toolCallId.startsWith("call_") ||
-  toolCallId.startsWith("synthetic_subagent_");
+  toolCallId.startsWith("call_");
 
 export const isNamespacePrefix = (prefix: string[], namespace?: string[]) => {
   if (namespace == null) return false;

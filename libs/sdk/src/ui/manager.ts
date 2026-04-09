@@ -864,6 +864,21 @@ export class StreamManager<
         }
 
         if (this.matchEventType("tools", event, data)) {
+          if (namespace && isSubagentNamespace(namespace) && this.filterSubagentMessages) {
+            const namespaceId = extractToolCallIdFromNamespace(namespace);
+            const toolData = data as Record<string, unknown>;
+            if (
+              namespaceId &&
+              typeof toolData.toolCallId === "string" &&
+              toolData.toolCallId.length > 0
+            ) {
+              this.subagentManager.bindNamespaceToToolCall(
+                namespaceId,
+                toolData.toolCallId,
+                { namespace }
+              );
+            }
+          }
           options.callbacks.onToolEvent?.(data, { namespace, mutate });
         }
 

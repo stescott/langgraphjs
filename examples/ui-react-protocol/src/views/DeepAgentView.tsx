@@ -18,7 +18,9 @@ import {
 } from "../components/ProtocolPlayground";
 import {
   ensureBaseMessages,
+  formatNamespace,
   getLastAssistantMetadata,
+  getTextContent,
   getSubagentPreview,
 } from "../utils";
 import {
@@ -30,6 +32,51 @@ import {
   summarizeUpdateEvent,
   useTraceLog,
 } from "./shared";
+
+const getDisplaySubagentStatus = ({
+  status,
+  result,
+  error,
+}: {
+  status?: string;
+  result?: unknown;
+  error?: unknown;
+}) => {
+  if (error != null) return "failed";
+  if (result != null) return "completed";
+  return status === "complete" ? "completed" : (status ?? "unknown");
+};
+
+const getToolEventCallId = (data: unknown) =>
+  typeof (data as { toolCallId?: unknown })?.toolCallId === "string"
+    ? (data as { toolCallId: string }).toolCallId
+    : undefined;
+
+const getToolEventName = (data: unknown) =>
+  typeof (data as { event?: unknown })?.event === "string"
+    ? (data as { event: string }).event
+    : undefined;
+
+const getUpdateKeys = (data: unknown) =>
+  data != null && typeof data === "object" ? Object.keys(data) : [];
+
+const summarizeDebugMessages = (messages: BaseMessage[] | undefined) =>
+  (messages ?? []).map((message) => {
+    const maybeToolCalls = message as {
+      tool_calls?: Array<{ id?: string; name?: string }>;
+    };
+    return {
+      id: message.id ?? null,
+      type: message.type,
+      text: getTextContent(message).slice(0, 120),
+      toolCallCount: Array.isArray(maybeToolCalls.tool_calls)
+        ? maybeToolCalls.tool_calls.length
+        : 0,
+      toolCallNames: Array.isArray(maybeToolCalls.tool_calls)
+        ? maybeToolCalls.tool_calls.map((toolCall) => toolCall.name ?? "")
+        : [],
+    };
+  });
 
 export function DeepAgentView({
   transportMode,
@@ -57,6 +104,18 @@ function LegacyDeepAgentView() {
     onThreadId: setThreadId,
     onToolEvent: (data, options) => {
       const summary = summarizeToolEvent(data);
+      if (options.namespace?.length) {
+        console.log(
+          "[deep-agent protocol tool event]",
+          JSON.stringify({
+            event: getToolEventName(data),
+            toolCallId: getToolEventCallId(data),
+            namespace: options.namespace,
+            namespaceLabel: formatNamespace(options.namespace),
+            data,
+          })
+        );
+      }
       push("tool", summary.label, summary.detail, {
         data,
         namespace: options.namespace,
@@ -64,6 +123,16 @@ function LegacyDeepAgentView() {
     },
     onUpdateEvent: (data, options) => {
       const summary = summarizeUpdateEvent(data, options.namespace);
+      if (options.namespace?.length) {
+        console.log(
+          "[deep-agent protocol update event]",
+          JSON.stringify({
+            namespace: options.namespace,
+            namespaceLabel: formatNamespace(options.namespace),
+            keys: getUpdateKeys(data),
+          })
+        );
+      }
       push("update", summary.label, summary.detail, {
         data,
         namespace: options.namespace,
@@ -181,33 +250,46 @@ function DeepAgentPlayground({
       stream.subagents.entries() as Iterable<[string, unknown]>
     );
 
-    return entries.map(([id, subagent]) => {
-      const state = subagent as {
-        status?: string;
-        messages?: BaseMessage[];
-        namespace?: string[];
-        values?: Record<string, unknown>;
-        toolCall?: {
-          name?: string;
-          args?: Record<string, unknown>;
+    return entries
+      .map(([id, subagent]) => {
+        const state = subagent as {
+          status?: string;
+          result?: unknown;
+          error?: unknown;
+          messages?: BaseMessage[];
+          namespace?: string[];
+          values?: Record<string, unknown>;
+          toolCall?: {
+            name?: string;
+            args?: Record<string, unknown>;
+          };
         };
-      };
-      const snapshotMessages = Array.isArray(state.values?.messages)
-        ? ensureBaseMessages(state.values.messages)
-        : [];
-      const livePreview = getSubagentPreview(state.messages);
-      const snapshotPreview = getSubagentPreview(snapshotMessages);
-      return {
-        id,
-        status: state.status ?? "unknown",
-        namespace: state.namespace ?? [],
-        toolName: state.toolCall?.name,
-        toolArgs: state.toolCall?.args,
-        messageCount: state.messages?.length ?? 0,
-        snapshotMessageCount: snapshotMessages.length,
-        preview: livePreview ?? snapshotPreview,
-      };
-    });
+        const liveMessages = state.messages ?? [];
+        const snapshotMessages = Array.isArray(state.values?.messages)
+          ? ensureBaseMessages(state.values.messages)
+          : [];
+        const displayMessages =
+          snapshotMessages.length > liveMessages.length
+            ? snapshotMessages
+            : liveMessages;
+        const displayPreview = getSubagentPreview(displayMessages);
+        return {
+          id,
+          status: getDisplaySubagentStatus({
+            status: state.status,
+            result: state.result,
+            error: state.error,
+          }),
+          namespace: state.namespace ?? [],
+          toolName: state.toolCall?.name,
+          toolArgs: state.toolCall?.args,
+          messageCount: displayMessages.length,
+          snapshotMessageCount: snapshotMessages.length,
+          preview: displayPreview,
+          liveMessages: summarizeDebugMessages(liveMessages),
+          snapshotMessages: summarizeDebugMessages(snapshotMessages),
+        };
+      });
   }, [stream.subagents]);
 
   const subagents = useMemo<SubagentCardData[]>(
@@ -230,19 +312,23 @@ function DeepAgentPlayground({
     if (snapshot === lastSubagentTraceRef.current) return;
     lastSubagentTraceRef.current = snapshot;
 
-    const detail = subagentDebug
-      .map(
-        (subagent) =>
-          `${subagent.id}:${subagent.status}:stream=${subagent.messageCount}:snapshot=${subagent.snapshotMessageCount}`
-      )
-      .join(" | ");
-
     console.log(
       "[deep-agent subagent snapshot]",
-      JSON.stringify({
-        detail,
-        subagents: subagentDebug,
-      })
+      JSON.stringify(
+        subagentDebug.map((subagent) => ({
+          id: subagent.id,
+          status: subagent.status,
+          namespace: subagent.namespace,
+          namespaceLabel: formatNamespace(subagent.namespace),
+          toolName: subagent.toolName,
+          toolArgs: subagent.toolArgs,
+          messageCount: subagent.messageCount,
+          snapshotMessageCount: subagent.snapshotMessageCount,
+          preview: subagent.preview,
+          liveMessages: subagent.liveMessages,
+          snapshotMessages: subagent.snapshotMessages,
+        }))
+      )
     );
   }, [subagentDebug]);
 

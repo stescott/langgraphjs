@@ -31,6 +31,17 @@ import {
   getTupleToolCallIndex,
 } from "./tool-calls.mjs";
 
+const getFirstToolSegment = (namespace: Namespace) =>
+  namespace.find((segment) => segment.startsWith("tools:"));
+
+const isPublicToolCallSegment = (segment: string | undefined) =>
+  segment?.startsWith("tools:call_") ?? false;
+
+type SyntheticSubagentRegistration = SyntheticSubagentState & {
+  description: string;
+  internalToolSegment?: string;
+};
+
 /**
  * Owns message-specific normalization, buffering, and synthetic subagent
  * emission for a run protocol session.
@@ -40,7 +51,12 @@ export class SessionMessageProcessor {
 
   private readonly messageState = new Map<string, MessageState>();
 
-  private readonly syntheticSubagents = new Map<string, SyntheticSubagentState>();
+  private readonly syntheticSubagents = new Map<
+    string,
+    SyntheticSubagentRegistration
+  >();
+
+  private readonly syntheticNamespaceAliases = new Map<string, string>();
 
   /**
    * Creates a message processor bound to session callbacks.
@@ -118,7 +134,9 @@ export class SessionMessageProcessor {
             additional_kwargs: {},
             response_metadata: {},
           };
-          const syntheticState: SyntheticSubagentState = {
+          const syntheticState: SyntheticSubagentRegistration = {
+            description,
+            internalToolSegment: undefined,
             namespace: toolNamespace,
             messages: [humanMessage],
             completed: false,
@@ -196,6 +214,83 @@ export class SessionMessageProcessor {
     }
   }
 
+  private remapSyntheticNamespace(namespace: Namespace): Namespace {
+    let replaced = false;
+    const remapped = namespace.map((segment) => {
+      if (replaced) return segment;
+      const alias = this.syntheticNamespaceAliases.get(segment);
+      if (alias == null) return segment;
+      replaced = true;
+      return alias;
+    });
+    return replaced ? remapped : namespace;
+  }
+
+  /**
+   * Resolves whether an internal task-tool namespace should be aliased onto the
+   * public task tool-call namespace.
+   *
+   * The first internal `human` prompt for a subgraph carries the same
+   * description text as the root-level synthetic task registration. This
+   * method uses that prompt to bind the internal `tools:<id>` namespace to the
+   * public `tools:call_*` namespace, suppress the duplicate prompt emission,
+   * and remap all later events onto the public namespace so clients observe a
+   * single coherent delegated-task stream.
+   *
+   * @param namespace - Incoming namespace emitted by the underlying run stream.
+   * @param messageType - Raw message type associated with the event.
+   * @param text - Extracted text content used for description matching.
+   * @returns The remapped namespace plus whether the current event should be skipped.
+   */
+  private resolveTaskToolNamespaceAlias(
+    namespace: Namespace,
+    messageType: unknown,
+    text: string
+  ): { namespace: Namespace; skipEmission: boolean } {
+    const toolSegment = getFirstToolSegment(namespace);
+    if (
+      messageType !== "human" ||
+      text.length === 0 ||
+      toolSegment == null ||
+      isPublicToolCallSegment(toolSegment)
+    ) {
+      return {
+        namespace: this.remapSyntheticNamespace(namespace),
+        skipEmission: false,
+      };
+    }
+
+    const existingAlias = this.syntheticNamespaceAliases.get(toolSegment);
+    if (existingAlias != null) {
+      return {
+        namespace: this.remapSyntheticNamespace(namespace),
+        skipEmission: true,
+      };
+    }
+
+    for (const [toolCallId, syntheticState] of this.syntheticSubagents) {
+      if (
+        syntheticState.description !== text ||
+        syntheticState.internalToolSegment != null
+      ) {
+        continue;
+      }
+
+      const publicToolSegment = `tools:${toolCallId}`;
+      this.syntheticNamespaceAliases.set(toolSegment, publicToolSegment);
+      syntheticState.internalToolSegment = toolSegment;
+      return {
+        namespace: this.remapSyntheticNamespace(namespace),
+        skipEmission: true,
+      };
+    }
+
+    return {
+      namespace: this.remapSyntheticNamespace(namespace),
+      skipEmission: false,
+    };
+  }
+
   /**
    * Normalizes legacy message stream variants into protocol message events.
    *
@@ -231,11 +326,22 @@ export class SessionMessageProcessor {
           ? rawMessage.additional_kwargs
           : undefined,
       });
-      const text = extractTextContent(normalizedContent);
+      const text = extractTextContent(normalizedContent) ?? "";
       const state =
         this.messageState.get(messageId) ?? createEmptyMessageState();
-      const messageNamespace =
+      const candidateNamespace =
         namespace.length > 0 ? namespace : (state.namespace ?? []);
+      const { namespace: aliasedNamespace, skipEmission } =
+        this.resolveTaskToolNamespaceAlias(
+          candidateNamespace,
+          rawMessage.type,
+          text
+        );
+      if (skipEmission) {
+        continue;
+      }
+      const messageNamespace =
+        aliasedNamespace.length > 0 ? aliasedNamespace : (state.namespace ?? []);
 
       if (messageNamespace.length > 0) {
         await this.callbacks.ensureNamespaces(messageNamespace);
@@ -668,10 +774,22 @@ export class SessionMessageProcessor {
 
     const state =
       this.messageState.get(serialized.id) ?? createEmptyMessageState();
-    const resolvedNamespace =
+    const normalizedContent = normalizeProtocolMessageContent(serialized.content);
+    const text = extractTextContent(normalizedContent) ?? "";
+    const candidateNamespace =
       namespace.length > 0
         ? namespace
         : toProtocolMessageNamespace(metadata) ?? state.namespace ?? [];
+    const { namespace: aliasedNamespace, skipEmission } =
+      this.resolveTaskToolNamespaceAlias(
+        candidateNamespace,
+        serialized.type,
+        text
+      );
+    if (skipEmission) {
+      return;
+    }
+    const resolvedNamespace = aliasedNamespace;
     const conciseMetadata = toProtocolMessageMetadata(metadata);
 
     if (conciseMetadata != null) {
@@ -697,9 +815,9 @@ export class SessionMessageProcessor {
         "text",
         serialized.content
       );
-    } else if (Array.isArray(serialized.content)) {
-      for (let offset = 0; offset < serialized.content.length; offset += 1) {
-        const block = serialized.content[offset];
+    } else if (Array.isArray(normalizedContent)) {
+      for (let offset = 0; offset < normalizedContent.length; offset += 1) {
+        const block = normalizedContent[offset];
         if (!isRecord(block)) continue;
         const index = typeof block.index === "number" ? block.index : offset;
         if (block.type === "text" && typeof block.text === "string") {

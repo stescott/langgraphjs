@@ -281,6 +281,98 @@ describe("StreamManager", () => {
         { namespace: undefined, mutate: expect.any(Function) }
       );
     });
+
+    it("binds protocol tool namespaces so subagent message chunks propagate", async () => {
+      const protocolStreamManager = new StreamManager<TestState>(
+        new MessageTupleManager(),
+        {
+          throttle: false,
+          filterSubagentMessages: true,
+        }
+      );
+
+      const events = [
+        {
+          event: "updates" as const,
+          data: {
+            coordinator: {
+              messages: [
+                {
+                  id: "root_ai_1",
+                  type: "ai",
+                  content: "",
+                  tool_calls: [
+                    {
+                      id: "call_1234",
+                      name: "task",
+                      args: {
+                        description: "Research protocol details",
+                        subagent_type: "protocol-researcher",
+                      },
+                    },
+                  ],
+                },
+              ],
+            },
+          },
+        },
+        {
+          event: "tools|tools:internal_worker_1" as const,
+          data: {
+            event: "on_tool_start" as const,
+            name: "task",
+            toolCallId: "call_1234",
+            input: '{"description":"Research protocol details"}',
+          },
+        },
+        {
+          event: "messages" as const,
+          data: [
+            {
+              id: "subgraph_ai_1",
+              type: "ai",
+              content: "Working through the checklist",
+            },
+            {
+              langgraph_checkpoint_ns: "tools:internal_worker_1|model_request:abc",
+              checkpoint_ns: "tools:internal_worker_1|model_request:abc",
+            },
+          ] as [
+            { id: string; content: string; type: string },
+            Record<string, unknown>
+          ],
+        },
+      ];
+
+      const action = async () => createMockStream(events);
+
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      await (protocolStreamManager as any).enqueue(action, {
+        getMessages: (values: TestState) => values.messages ?? [],
+        setMessages: (current: TestState, messages: TestState["messages"]) => ({
+          ...current,
+          messages,
+        }),
+        initialValues: { messages: [] },
+        callbacks: {},
+        onSuccess: () => null,
+        onError: vi.fn(),
+      });
+
+      const subagent = protocolStreamManager.getSubagent("call_1234");
+      expect(subagent).toBeDefined();
+      expect(subagent?.status).toBe("running");
+      expect(subagent?.namespace).toEqual(["tools:internal_worker_1"]);
+      expect(subagent?.messages).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            id: "subgraph_ai_1",
+            type: "ai",
+            content: "Working through the checklist",
+          }),
+        ])
+      );
+    });
   });
 
   describe("multiple interrupts", () => {
