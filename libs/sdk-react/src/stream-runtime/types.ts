@@ -2,7 +2,7 @@ import type { StreamEvent, StreamMode } from "@langchain/langgraph-sdk";
 import type { EventStreamEvent, RunCallbackMeta } from "@langchain/langgraph-sdk/ui";
 import type { SubmitOptions } from "../types.js";
 
-export interface StreamRuntimeSubmitArgs<
+interface StreamRuntimeSubmitArgs<
   StateType extends Record<string, unknown>,
   UpdateType,
   ConfigurableType extends Record<string, unknown>,
@@ -16,7 +16,7 @@ export interface StreamRuntimeSubmitArgs<
   onRunCreated?: (run: RunCallbackMeta) => void;
 }
 
-export interface StreamRuntimeJoinArgs {
+interface StreamRuntimeJoinArgs {
   threadId: string;
   runId: string;
   signal: AbortSignal;
@@ -40,4 +40,7 @@ export interface StreamRuntime<
   join(
     args: StreamRuntimeJoinArgs,
   ): Promise<AsyncGenerator<{ id?: string; event: StreamEvent; data: unknown }>>;
+  respond(
+    args: { interruptId: string; response: unknown },
+  ): Promise<void>;
 }

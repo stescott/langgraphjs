@@ -29,6 +29,9 @@ export function ProtocolPlayground({
   subagents = [],
   onSubmit,
   getMessageMetadata,
+  conversationSupplement,
+  composerDisabled,
+  statusLabel,
 }: ProtocolPlaygroundProps) {
   return (
     <section className="playground-shell">
@@ -82,15 +85,16 @@ export function ProtocolPlayground({
           <div className="panel-card-header">
             <h3>Conversation</h3>
             <span className="conversation-status">
-              {isLoading ? "Streaming response..." : "Idle"}
+              {statusLabel ?? (isLoading ? "Streaming response..." : "Idle")}
             </span>
           </div>
           <MessageFeed
             getMessageMetadata={getMessageMetadata}
             messages={messages}
           />
+          {conversationSupplement}
           <Composer
-            disabled={isLoading}
+            disabled={composerDisabled ?? isLoading}
             onSubmit={onSubmit}
             placeholder={placeholder}
           />

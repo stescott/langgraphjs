@@ -24,8 +24,10 @@ import type {
 } from "../types.mjs";
 import {
   normalizeDebugData,
+  normalizeInputRequestedData,
   normalizeToolData,
   normalizeUpdatesData,
+  stripInterruptsFromValues,
   toLifecycleStatus,
 } from "./event-normalizers.mjs";
 import type {
@@ -63,6 +65,10 @@ export class RunProtocolSession {
 
   private readonly getRun: () => Promise<Run | null>;
 
+  private readonly getThreadState?: (() => Promise<{
+    tasks?: Array<{ interrupts?: unknown[] }>;
+  } | null>) | undefined;
+
   private readonly send: (payload: string) => Promise<void> | void;
 
   private readonly source?: AsyncIterable<SourceStreamEvent>;
@@ -91,6 +97,8 @@ export class RunProtocolSession {
 
   #loggedEvents = new Set<string>();
 
+  private readonly pendingInterruptIds = new Set<string>();
+
   /**
    * Creates a run-scoped protocol session.
    *
@@ -102,11 +110,15 @@ export class RunProtocolSession {
     auth?: AuthContext;
     initialRun: Run;
     getRun: () => Promise<Run | null>;
+    getThreadState?: () => Promise<{
+      tasks?: Array<{ interrupts?: unknown[] }>;
+    } | null>;
     send: (payload: string) => Promise<void> | void;
     source?: AsyncIterable<SourceStreamEvent>;
   }) {
     this.initialRun = options.initialRun;
     this.getRun = options.getRun;
+    this.getThreadState = options.getThreadState;
     this.send = options.send;
     this.source = options.source;
     this.messageProcessor = new SessionMessageProcessor({
@@ -323,7 +335,16 @@ export class RunProtocolSession {
       return;
     }
 
-    const status = toLifecycleStatus(currentRun.status);
+    let status: NamespaceInfo["status"] = toLifecycleStatus(currentRun.status);
+    if (status === "completed") {
+      const threadState = await this.getThreadState?.();
+      const hasPendingInterrupts = (threadState?.tasks ?? []).some(
+        (task) => Array.isArray(task.interrupts) && task.interrupts.length > 0
+      );
+      if (hasPendingInterrupts) {
+        status = "interrupted";
+      }
+    }
     if (status === "running") return;
 
     this.terminalLifecycleEmitted = true;
@@ -356,13 +377,21 @@ export class RunProtocolSession {
     }
 
     switch (method) {
-      case "values":
-        await this.pushEvent(this.createEvent("values", namespace, event.data));
+      case "values": {
+        const normalizedValues = stripInterruptsFromValues(event.data);
+        await this.emitInputRequestedEvents(namespace, normalizedValues.inputRequests);
+        if (!this.hasStatePayload(normalizedValues.values)) {
+          return;
+        }
+        await this.pushEvent(
+          this.createEvent("values", namespace, normalizedValues.values)
+        );
         await this.messageProcessor.emitSyntheticSubagentEvents(
           namespace,
-          event.data
+          normalizedValues.values
         );
         return;
+      }
       case "messages":
         if (namespace.length > 0) {
           await this.ensureNamespaces(namespace);
@@ -389,17 +418,35 @@ export class RunProtocolSession {
         return;
       case "updates": {
         const normalized = normalizeUpdatesData(event.data);
+        if (normalized.node === "__interrupt__") {
+          // Interrupt-only updates should surface on the dedicated input channel,
+          // not through protocol state/update events.
+          await this.emitInputRequestedEvents(
+            namespace,
+            normalizeInputRequestedData(event.data)
+          );
+          return;
+        }
+
+        const strippedUpdates = stripInterruptsFromValues(normalized.values);
+        await this.emitInputRequestedEvents(
+          namespace,
+          strippedUpdates.inputRequests
+        );
+        if (!this.hasStatePayload(strippedUpdates.values)) {
+          return;
+        }
         await this.pushEvent(
           this.createEvent(
             "updates",
             namespace,
-            normalized.values,
+            strippedUpdates.values as ProtocolEventDataMap["updates"],
             normalized.node
           )
         );
         await this.messageProcessor.emitSyntheticSubagentEvents(
           namespace,
-          normalized.values
+          strippedUpdates.values
         );
         return;
       }
@@ -545,6 +592,11 @@ export class RunProtocolSession {
     node?: string
   ): ProtocolEventByMethod<"updates">;
   private createEvent(
+    method: "input",
+    namespace: Namespace,
+    data: ProtocolEventDataMap["input"]
+  ): ProtocolEventByMethod<"input">;
+  private createEvent(
     method: "messages",
     namespace: Namespace,
     data: ProtocolEventDataMap["messages"],
@@ -598,6 +650,7 @@ export class RunProtocolSession {
     node?: string
   ): ProtocolEvent {
     this.nextSeq += 1;
+    const eventMethod = method === "input" ? "input.requested" : method;
     const normalizedData =
       method === "values" || method === "updates"
         ? normalizeProtocolStatePayload(data)
@@ -606,7 +659,7 @@ export class RunProtocolSession {
       type: "event",
       eventId: String(this.nextSeq),
       seq: this.nextSeq,
-      method,
+      method: eventMethod,
       params: {
         namespace,
         timestamp: Date.now(),
@@ -646,7 +699,13 @@ export class RunProtocolSession {
     subscription: Subscription,
     event: ProtocolEvent
   ): boolean {
-    if (!isSupportedChannel(event.method) || !subscription.channels.has(event.method)) {
+    const channel =
+      event.method === "input.requested"
+        ? "input"
+        : isSupportedChannel(event.method)
+          ? event.method
+          : undefined;
+    if (channel == null || !subscription.channels.has(channel)) {
       return false;
     }
 
@@ -659,6 +718,23 @@ export class RunProtocolSession {
       if (subscription.depth == null) return true;
       return event.params.namespace.length - prefix.length <= subscription.depth;
     });
+  }
+
+  private hasStatePayload(value: unknown) {
+    return !isRecord(value) || Object.keys(value).length > 0;
+  }
+
+  private async emitInputRequestedEvents(
+    namespace: Namespace,
+    requests: ProtocolEventDataMap["input"][]
+  ) {
+    for (const request of requests) {
+      if (this.pendingInterruptIds.has(request.interruptId)) {
+        continue;
+      }
+      this.pendingInterruptIds.add(request.interruptId);
+      await this.pushEvent(this.createEvent("input", namespace, request));
+    }
   }
 
   /**

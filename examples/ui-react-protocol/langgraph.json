@@ -5,7 +5,7 @@
     "create-agent": "./src/agents/create-agent.ts:agent",
     "deep-agent": "./src/agents/deep-agent.ts:agent",
     "parallel-subagents": "./src/agents/parallel-subagents.ts:agent",
-    "multimodal-comic": "./src/agents/multimodal-comic.ts:agent"
+    "human-in-the-loop": "./src/agents/human-in-the-loop.ts:agent"
   },
   "env": ".env"
 }

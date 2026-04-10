@@ -3,11 +3,13 @@
 Standalone example project for exercising the new LangGraph streaming protocol
 from a Vite + React frontend.
 
-It includes three agent targets exposed through `langgraph.json`:
+It includes five agent targets exposed through `langgraph.json`:
 
 - `stategraph`: a basic LangGraph `StateGraph`
 - `create-agent`: a `createAgent(...)` workflow from `langchain`
 - `deep-agent`: a Deep Agent with three protocol-focused subagents
+- `parallel-subagents`: a focused Deep Agent fan-out demo for namespace-aware protocol UIs
+- `human-in-the-loop`: a `createAgent(...)` workflow that pauses on a reviewed tool call
 
 The frontend talks directly to the new protocol endpoints and shows streamed
 messages, tool activity, state snapshots, and subagent status. It also includes

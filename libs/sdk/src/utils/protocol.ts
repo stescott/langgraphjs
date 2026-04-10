@@ -9,9 +9,12 @@ type ProtocolChannel =
   | "tools"
   | "custom"
   | "lifecycle"
+  | "input"
   | "debug"
   | "checkpoints"
   | "tasks";
+
+type ProtocolEventMethod = ProtocolChannel | "input.requested";
 
 type ProtocolSuccessResponse = {
   type: "success";
@@ -49,7 +52,7 @@ export type ProtocolEventMessage = {
   type: "event";
   eventId?: string;
   seq?: number;
-  method: ProtocolChannel;
+  method: ProtocolEventMethod;
   params: {
     namespace: string[];
     timestamp: number;
@@ -243,7 +246,7 @@ export function getProtocolChannels(streamMode?: StreamMode | StreamMode[]) {
       ? [streamMode]
       : (["values"] as StreamMode[]);
 
-  const channels = new Set<ProtocolChannel>(["lifecycle"]);
+  const channels = new Set<ProtocolChannel>(["lifecycle", "input"]);
   for (const mode of modes) {
     const channel = asProtocolChannel(mode);
     if (channel != null) channels.add(channel);
@@ -339,6 +342,8 @@ export class ProtocolEventAdapter {
         ];
       case "lifecycle":
         return this.toLegacyLifecycleEvent(event);
+      case "input.requested":
+        return this.toInputEvent(event);
       case "messages":
         return this.toLegacyMessageEvents(event);
       default:
@@ -407,6 +412,24 @@ export class ProtocolEventAdapter {
           toolCallId: data.toolCallId,
         };
     }
+  }
+
+  private toInputEvent(event: ProtocolEventMessage): AdaptedStreamEvent[] {
+    const data = event.params.data;
+    if (!isRecord(data) || typeof data.interruptId !== "string") {
+      return [];
+    }
+
+    return [
+      {
+        id: event.eventId,
+        event: toNamespacedEvent("input", event.params.namespace),
+        data: {
+          interruptId: data.interruptId,
+          payload: "payload" in data ? data.payload : undefined,
+        },
+      },
+    ];
   }
 
   private toLegacyMessageEvents(

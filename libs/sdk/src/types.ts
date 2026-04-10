@@ -12,6 +12,7 @@ export type StreamEvent =
   | "events"
   | "metadata"
   | "debug"
+  | "input"
   | "updates"
   | "values"
   | "messages/partial"

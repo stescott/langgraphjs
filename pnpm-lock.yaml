@@ -1684,8 +1684,8 @@ importers:
   libs/client:
     dependencies:
       '@langchain/protocol':
-        specifier: ^0.0.4
-        version: 0.0.4
+        specifier: ^0.0.5
+        version: 0.0.5
     devDependencies:
       typescript:
         specifier: ^6.0.2
@@ -1774,8 +1774,8 @@ importers:
         specifier: workspace:*
         version: link:../langgraph-ui
       '@langchain/protocol':
-        specifier: ^0.0.4
-        version: 0.0.4
+        specifier: ^0.0.5
+        version: 0.0.5
       '@types/json-schema':
         specifier: ^7.0.15
         version: 7.0.15
@@ -2393,8 +2393,8 @@ importers:
         specifier: workspace:*
         version: link:../checkpoint
       '@langchain/protocol':
-        specifier: ^0.0.4
-        version: 0.0.4
+        specifier: ^0.0.5
+        version: 0.0.5
       '@types/node':
         specifier: ^25.4.0
         version: 25.4.0
@@ -3791,8 +3791,8 @@ packages:
     peerDependencies:
       '@langchain/core': '>=1.1.27'
 
-  '@langchain/protocol@0.0.4':
-    resolution: {integrity: sha512-DAGVF7lwlQqyNHb38UmLOber7ov4BH531Kpgk9vQqwt+jRTb+Lf7mdfKRsogI05woZBCX+ehe4hMG6y9RosNYw==}
+  '@langchain/protocol@0.0.5':
+    resolution: {integrity: sha512-n/hI1eT1EPVtrMl66a5FehzIZ0j6Ye1b7hEAW8XLN3QQxDBdy146uE2qELPBSNxnyjTLdc0Zjg4W+Yocxjb39g==}
 
   '@langchain/quickjs@0.2.5':
     resolution: {integrity: sha512-s0is9AI2xdbVa/T/osn7AnObq4fBuDOa+77LrTFHC3ucaxQQb5qAtpphtDlt4Jew0c7ewT1NyLw2TO3RDSoNWw==}
@@ -13410,7 +13410,7 @@ snapshots:
     transitivePeerDependencies:
       - ws
 
-  '@langchain/protocol@0.0.4': {}
+  '@langchain/protocol@0.0.5': {}
 
   '@langchain/quickjs@0.2.5(deepagents@1.9.0(@opentelemetry/api@1.9.0)(langsmith@0.5.17(@opentelemetry/api@1.9.0)(openai@6.33.0(ws@8.19.0)(zod@4.3.6))(ws@8.19.0))(openai@6.33.0(ws@8.19.0)(zod@4.3.6))(ws@8.19.0)(zod-to-json-schema@3.25.1(zod@4.3.6)))':
     dependencies:

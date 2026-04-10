@@ -31,6 +31,7 @@ export const startProtocolV2Server = async () =>
       stategraph_text: "./stategraph_text.mts:graph",
       create_agent: "./create_agent.mts:graph",
       deep_agent: "./deep_agent.mts:graph",
+      interrupt_graph: "./interrupt_graph.mts:graph",
     },
     http: {
       disable_assistants: false,

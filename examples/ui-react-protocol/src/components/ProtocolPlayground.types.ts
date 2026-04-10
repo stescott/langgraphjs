@@ -1,3 +1,5 @@
+import type { ReactNode } from "react";
+
 import type { BaseMessage } from "@langchain/core/messages";
 
 export interface TraceEntry {
@@ -35,4 +37,7 @@ export interface ProtocolPlaygroundProps {
   subagents?: SubagentCardData[];
   onSubmit: (content: string) => void;
   getMessageMetadata?: (message: BaseMessage) => unknown;
+  conversationSupplement?: ReactNode;
+  composerDisabled?: boolean;
+  statusLabel?: string;
 }

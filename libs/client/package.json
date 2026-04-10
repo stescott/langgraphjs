@@ -23,7 +23,7 @@
     "typecheck": "tsc -p tsconfig.vitest.json --noEmit"
   },
   "dependencies": {
-    "@langchain/protocol": "^0.0.4"
+    "@langchain/protocol": "^0.0.5"
   },
   "devDependencies": {
     "typescript": "^6.0.2",

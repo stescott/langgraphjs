@@ -78,10 +78,24 @@ export type SupportedChannel = Extract<
   | "tools"
   | "custom"
   | "lifecycle"
+  | "input"
   | "debug"
   | "checkpoints"
   | "tasks"
 >;
+
+export type EventMethodByChannel = {
+  values: "values";
+  updates: "updates";
+  messages: "messages";
+  tools: "tools";
+  custom: "custom";
+  lifecycle: "lifecycle";
+  input: "input.requested";
+  debug: "debug";
+  checkpoints: "checkpoints";
+  tasks: "tasks";
+};
 
 export type ProtocolResponseMeta = ResponseMeta;
 export type ProtocolSuccess = CommandResponse;
@@ -93,7 +107,7 @@ export type ProtocolCommandByMethod<
 > = Extract<ProtocolCommand, { method: Method }>;
 export type ProtocolEventByMethod<
   Method extends SupportedChannel,
-> = Extract<ProtocolEvent, { method: Method }>;
+> = Extract<ProtocolEvent, { method: EventMethodByChannel[Method] }>;
 export type ProtocolEventDataByMethod<
   Method extends SupportedChannel,
 > = ProtocolEventByMethod<Method>["params"]["data"];

@@ -37,6 +37,84 @@ const createSession = (
 };
 
 describe("RunProtocolSession", () => {
+  it("emits input.requested once and strips interrupts from state channels", async () => {
+    const sent: unknown[] = [];
+    const session = createSession(sent);
+    await session.start();
+    sent.length = 0;
+
+    await session.handleCommand(
+      JSON.stringify({
+        id: 1,
+        method: "subscription.subscribe",
+        params: { channels: ["input", "values", "updates"] },
+      })
+    );
+    sent.length = 0;
+
+    await session.ingestSourceEvent({
+      id: "1",
+      event: "updates",
+      data: {
+        __interrupt__: [
+          {
+            id: "interrupt_1",
+            value: {
+              prompt: "Approve deployment?",
+            },
+          },
+        ],
+      },
+    });
+    await session.ingestSourceEvent({
+      id: "2",
+      event: "values",
+      data: {
+        __interrupt__: [
+          {
+            id: "interrupt_1",
+            value: {
+              prompt: "Approve deployment?",
+            },
+          },
+        ],
+        messages: ["still visible"],
+      },
+    });
+
+    expect(sent).toEqual([
+      {
+        type: "event",
+        eventId: expect.any(String),
+        seq: expect.any(Number),
+        method: "input.requested",
+        params: {
+          namespace: [],
+          timestamp: expect.any(Number),
+          data: {
+            interruptId: "interrupt_1",
+            payload: {
+              prompt: "Approve deployment?",
+            },
+          },
+        },
+      },
+      {
+        type: "event",
+        eventId: expect.any(String),
+        seq: expect.any(Number),
+        method: "values",
+        params: {
+          namespace: [],
+          timestamp: expect.any(Number),
+          data: {
+            messages: ["still visible"],
+          },
+        },
+      },
+    ]);
+  });
+
   it("replays buffered events that match a later subscription", async () => {
     const sent: unknown[] = [];
     const session = createSession(sent);

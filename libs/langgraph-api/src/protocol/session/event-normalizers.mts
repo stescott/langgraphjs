@@ -1,6 +1,7 @@
 import type { Run } from "../../storage/types.mjs";
 import type {
   DebugEvent,
+  ProtocolEventDataByMethod,
   ToolErrorData,
   ToolFinishedData,
   ToolOutputDeltaData,
@@ -94,6 +95,47 @@ export const normalizeUpdatesData = (
     }
   }
   return { values: asUpdateValues(value) };
+};
+
+const asInterruptArray = (value: unknown): unknown[] => {
+  if (Array.isArray(value)) return value;
+  if (isRecord(value) && Array.isArray(value.__interrupt__)) {
+    return value.__interrupt__;
+  }
+  return [];
+};
+
+export const normalizeInputRequestedData = (
+  value: unknown
+): ProtocolEventDataByMethod<"input">[] =>
+  asInterruptArray(value)
+    .flatMap((entry) => {
+      if (!isRecord(entry) || typeof entry.id !== "string") {
+        return [];
+      }
+      return [
+        {
+          interruptId: entry.id,
+          payload: "value" in entry ? entry.value : undefined,
+        } satisfies ProtocolEventDataByMethod<"input">,
+      ];
+    });
+
+export const stripInterruptsFromValues = (value: unknown) => {
+  const inputRequests = normalizeInputRequestedData(value);
+  if (!isRecord(value) || !("__interrupt__" in value)) {
+    return {
+      inputRequests,
+      values: value,
+    };
+  }
+
+  const { __interrupt__, ...rest } = value;
+  void __interrupt__;
+  return {
+    inputRequests,
+    values: rest,
+  };
 };
 
 /**

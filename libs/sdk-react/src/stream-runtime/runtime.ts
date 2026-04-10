@@ -16,7 +16,7 @@ import {
   getProtocolChannels,
   type ProtocolEventMessage,
 } from "@langchain/langgraph-sdk/utils";
-import type { StreamRuntime } from "../types.js";
+import type { StreamRuntime } from "./types.js";
 
 type HeaderValue = string | undefined | null;
 
@@ -58,6 +58,11 @@ const PROTOCOL_COMMAND_MODULES: CapabilityAdvertisement["modules"] = [
     name: "run",
     commands: ["input"],
   },
+  {
+    name: "input",
+    commands: ["respond"],
+    channels: ["input"],
+  },
 ];
 
 const PROTOCOL_CHANNEL_MODULE_NAME: Partial<Record<Channel, string>> = {
@@ -74,11 +79,20 @@ const isTerminalLifecycleEvent = (event: ProtocolEventMessage): boolean => {
   }
 
   const data = event.params.data as { event?: unknown };
-  return (
-    data?.event === "completed" ||
-    data?.event === "failed" ||
-    data?.event === "interrupted"
-  );
+  return data?.event === "completed" || data?.event === "failed";
+};
+
+const isInterruptedLifecycleEvent = (event: ProtocolEventMessage): boolean => {
+  if (event.method !== "lifecycle") {
+    return false;
+  }
+
+  if (event.params.namespace.length !== ROOT_NAMESPACE.length) {
+    return false;
+  }
+
+  const data = event.params.data as { event?: unknown };
+  return data?.event === "interrupted";
 };
 
 const isResumeOnlyCommand = (command: unknown): command is { resume: unknown } =>
@@ -192,6 +206,7 @@ export class ProtocolStreamRuntime<
 {
   private readonly transportConfig: ProtocolRuntimeConfig;
   private readonly protocolTransport: ProtocolTransportMode;
+  private activeSession?: Awaited<ReturnType<ProtocolClient["open"]>>;
 
   constructor(
     private readonly client: Client<StateType, UpdateType, CustomType>,
@@ -243,6 +258,7 @@ export class ProtocolStreamRuntime<
       preferredTransports: [this.protocolTransport],
     };
     const session = await protocolClient.open(sessionParams);
+    this.activeSession = session;
 
     const subscription = await session.subscribe({
       channels: getProtocolChannels(streamMode),
@@ -280,7 +296,14 @@ export class ProtocolStreamRuntime<
     };
     signal.addEventListener("abort", closeSession, { once: true });
 
-    return (async function* (): AsyncGenerator<
+    return (async function* (
+      runtime: ProtocolStreamRuntime<
+        StateType,
+        UpdateType,
+        ConfigurableType,
+        CustomType
+      >
+    ): AsyncGenerator<
       EventStreamEvent<StateType, UpdateType, CustomType>
     > {
       const adapter = new ProtocolEventAdapter();
@@ -311,16 +334,34 @@ export class ProtocolStreamRuntime<
             >;
           }
 
-          if (isTerminalLifecycleEvent(event)) {
+          if (
+            isTerminalLifecycleEvent(event) ||
+            isInterruptedLifecycleEvent(event)
+          ) {
             break;
           }
         }
       } finally {
+        if (runtime.activeSession === session) {
+          runtime.activeSession = undefined;
+        }
         signal.removeEventListener("abort", closeSession);
         await subscription.unsubscribe().catch(() => undefined);
         await session.close().catch(() => undefined);
       }
-    })();
+    })(this);
+  }
+
+  async respond(args: { interruptId: string; response: unknown }) {
+    const session = this.activeSession;
+    if (session?.input == null) {
+      throw new Error("No active protocol session is waiting for input.");
+    }
+    await session.input.respond({
+      namespace: ROOT_NAMESPACE,
+      interruptId: args.interruptId,
+      response: args.response,
+    });
   }
 
   async join({

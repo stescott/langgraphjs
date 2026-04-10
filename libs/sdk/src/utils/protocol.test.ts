@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   ProtocolEventAdapter,
+  getProtocolChannels,
   type ProtocolEventMessage,
 } from "./protocol.js";
 
@@ -21,6 +22,15 @@ const createMessageEvent = (
 });
 
 describe("ProtocolEventAdapter", () => {
+  it("always subscribes to the input channel for protocol sessions", () => {
+    expect(getProtocolChannels(["messages-tuple", "values"])).toEqual([
+      "lifecycle",
+      "input",
+      "messages",
+      "values",
+    ]);
+  });
+
   it("preserves human message tuples from protocol message events", () => {
     const adapter = new ProtocolEventAdapter();
 
@@ -62,5 +72,38 @@ describe("ProtocolEventAdapter", () => {
         },
       ],
     });
+  });
+
+  it("maps input.requested events to synthetic interrupt values", () => {
+    const adapter = new ProtocolEventAdapter();
+
+    expect(
+      adapter.adapt({
+        type: "event",
+        eventId: "evt_input_1",
+        method: "input.requested",
+        params: {
+          namespace: [],
+          timestamp: Date.now(),
+          data: {
+            interruptId: "interrupt_1",
+            payload: {
+              prompt: "Approve deployment?",
+            },
+          },
+        },
+      })
+    ).toEqual([
+      {
+        id: "evt_input_1",
+        event: "input",
+        data: {
+          interruptId: "interrupt_1",
+          payload: {
+            prompt: "Approve deployment?",
+          },
+        },
+      },
+    ]);
   });
 });

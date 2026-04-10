@@ -110,6 +110,11 @@ const MODULE_CAPABILITIES: ModuleCapability[] = [
     ],
   },
   {
+    name: "input",
+    commands: ["input.respond"],
+    channels: ["input"],
+  },
+  {
     name: "agent",
     commands: ["agent.getTree"],
     channels: ["lifecycle"],
@@ -147,6 +152,7 @@ const PAYLOAD_TYPES: NonNullable<CapabilityAdvertisement["payloadTypes"]> = [
   "ToolsEvent",
   "ValuesEvent",
   "UpdatesEvent",
+  "InputRequestedEvent",
   "CustomEvent",
   "DebugEvent",
   "CheckpointsEvent",
@@ -360,6 +366,7 @@ export class ProtocolService {
     if (
       record.session == null &&
       command.method !== "run.input" &&
+      command.method !== "input.respond" &&
       command.method !== "session.describe" &&
       command.method !== "session.close" &&
       command.method !== "state.get" &&
@@ -413,6 +420,8 @@ export class ProtocolService {
         };
       case "run.input":
         return await this.handleRunInput(record, command);
+      case "input.respond":
+        return await this.handleInputRespond(record, command);
       case "state.get":
         return await this.handleStateGet(record, command);
       case "state.storeSearch":
@@ -432,9 +441,82 @@ export class ProtocolService {
     record: SessionRecord,
     command: ProtocolCommandByMethod<"run.input">
   ): Promise<ProtocolSuccess | ProtocolError> {
-    const targetId = record.target.id;
-    const assistantId = getAssistantId(targetId);
     const params = normalizeRunInput(command.params);
+    const run = await this.createOrResumeRun(record, params);
+
+    return {
+      type: "success",
+      id: command.id,
+      result: { runId: run.run_id } satisfies RunResult,
+      meta: {
+        sessionId: record.sessionId,
+        appliedThroughSeq: record.seq,
+      },
+    };
+  }
+
+  private async handleInputRespond(
+    record: SessionRecord,
+    command: ProtocolCommandByMethod<"input.respond">
+  ): Promise<ProtocolSuccess | ProtocolError> {
+    const params = isRecord(command.params)
+      ? (command.params as Partial<ProtocolCommandByMethod<"input.respond">["params"]>)
+      : {};
+
+    if (typeof params.interruptId !== "string") {
+      return this.error(
+        command.id,
+        "invalid_argument",
+        "input.respond requires an interruptId."
+      );
+    }
+
+    const currentRun =
+      record.currentRunId != null
+        ? await this.bindings.runs.get(
+            record.currentRunId,
+            record.currentThreadId,
+            record.auth
+          )
+        : null;
+    const hasPendingInterrupts = await this.hasPendingInterrupts(record);
+    if (currentRun == null && !hasPendingInterrupts) {
+      return this.error(
+        command.id,
+        "no_such_run",
+        "No interrupted run is bound to this session."
+      );
+    }
+    if (!hasPendingInterrupts) {
+      return this.error(
+        command.id,
+        "invalid_argument",
+        "input.respond can only be used while the run is interrupted."
+      );
+    }
+
+    await this.createOrResumeRun(record, {
+      input: { [params.interruptId]: params.response },
+      config: undefined,
+      metadata: undefined,
+    });
+
+    return {
+      type: "success",
+      id: command.id,
+      result: {},
+      meta: {
+        sessionId: record.sessionId,
+        appliedThroughSeq: record.seq,
+      },
+    };
+  }
+
+  private async createOrResumeRun(
+    record: SessionRecord,
+    params: RunInputParams
+  ) {
+    const targetId = record.target.id;
     const configuredThreadId = getThreadIdFromConfig(params.config);
 
     const currentRun =
@@ -445,10 +527,17 @@ export class ProtocolService {
             record.auth
           )
         : null;
-
+    const assistantId = currentRun?.assistant_id ?? getAssistantId(targetId);
     const currentStatus = currentRun?.status;
+    const resolvedThreadId = record.currentThreadId ?? configuredThreadId;
+    const hasPendingInterrupts =
+      params.input != null && resolvedThreadId != null
+        ? await this.hasPendingInterruptsForThread(resolvedThreadId, record.auth)
+        : false;
     const isResume =
-      currentRun != null && currentStatus === "interrupted" && params.input != null;
+      params.input != null &&
+      ((currentRun != null && currentStatus === "interrupted") ||
+        hasPendingInterrupts);
 
     /**
      * We need to set the PROTOCOL_MESSAGES_STREAM_CONFIG_KEY to true to ensure that
@@ -511,15 +600,31 @@ export class ProtocolService {
       });
     }
 
-    return {
-      type: "success",
-      id: command.id,
-      result: { runId: run.run_id } satisfies RunResult,
-      meta: {
-        sessionId: record.sessionId,
-        appliedThroughSeq: record.seq,
-      },
-    };
+    return run;
+  }
+
+  private async hasPendingInterrupts(record: SessionRecord) {
+    const threadId = record.currentThreadId;
+    if (threadId == null) return false;
+    return this.hasPendingInterruptsForThread(threadId, record.auth);
+  }
+
+  private async hasPendingInterruptsForThread(
+    threadId: string,
+    auth: SessionRecord["auth"]
+  ) {
+    try {
+      const state = await this.bindings.threads.state.get(
+        { configurable: { thread_id: threadId } },
+        { subgraphs: true },
+        auth
+      );
+      return (state.tasks ?? []).some(
+        (task) => Array.isArray(task.interrupts) && task.interrupts.length > 0
+      );
+    } catch {
+      return false;
+    }
   }
 
   private async handleStateGet(
@@ -688,6 +793,12 @@ export class ProtocolService {
       initialRun: run,
       getRun: () =>
         this.bindings.runs.get(run.run_id, run.thread_id, record.auth),
+      getThreadState: async () =>
+        await this.bindings.threads.state.get(
+          { configurable: { thread_id: run.thread_id } },
+          { subgraphs: true },
+          record.auth
+        ),
       source,
       send: async (payload) => {
         const parsed = JSON.parse(payload) as ProtocolEvent;

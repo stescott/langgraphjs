@@ -53,7 +53,6 @@ import {
 import { getToolCallsWithResults } from "@langchain/langgraph-sdk/utils";
 import { useControllableThreadId } from "./thread.js";
 import type { UseStream, SubmitOptions } from "./types.js";
-import { createStreamRuntime } from "./stream-runtime/index.js";
 
 function getFetchHistoryKey(
   client: Client,
@@ -240,10 +239,10 @@ export function useStreamLGP<
     return null;
   }, []);
 
-  const client = useMemo<Client<StateType, UpdateType, CustomType>>(
+  const client = useMemo(
     () =>
-      (options.client as Client<StateType, UpdateType, CustomType> | undefined) ??
-      new Client<StateType, UpdateType, CustomType>({
+      options.client ??
+      new Client({
         apiUrl: options.apiUrl,
         apiKey: options.apiKey,
         callerOptions: options.callerOptions,
@@ -255,26 +254,6 @@ export function useStreamLGP<
       options.apiUrl,
       options.callerOptions,
       options.defaultHeaders,
-    ]
-  );
-  const runtime = useMemo(
-    () =>
-      createStreamRuntime<
-        StateType,
-        UpdateType,
-        ConfigurableType,
-        CustomType
-      >(
-        client,
-        options.streamProtocol,
-        options.protocolFetch?.(),
-        options.protocolWebSocket
-      ),
-    [
-      client,
-      options.streamProtocol,
-      options.protocolFetch,
-      options.protocolWebSocket,
     ]
   );
 
@@ -602,20 +581,28 @@ export function useStreamLGP<
         const streamResumable =
           submitOptions?.streamResumable ?? !!runMetadataStorage;
 
-        return await runtime.submit({
-          assistantId: options.assistantId,
-          threadId: usableThreadId,
-          input: values,
-          submitOptions: {
-            ...submitOptions,
-            checkpoint,
-            onDisconnect:
-              submitOptions?.onDisconnect ??
-              (streamResumable ? "continue" : "cancel"),
-            streamResumable,
-          },
+        return client.runs.stream(usableThreadId, options.assistantId, {
+          input: values as Record<string, unknown>,
+          config: submitOptions?.config,
+          context: submitOptions?.context,
+          command: submitOptions?.command,
+
+          interruptBefore: submitOptions?.interruptBefore,
+          interruptAfter: submitOptions?.interruptAfter,
+          metadata: submitOptions?.metadata,
+          multitaskStrategy: submitOptions?.multitaskStrategy,
+          onCompletion: submitOptions?.onCompletion,
+          onDisconnect:
+            submitOptions?.onDisconnect ??
+            (streamResumable ? "continue" : "cancel"),
+
           signal,
+
+          checkpoint,
           streamMode,
+          streamSubgraphs: submitOptions?.streamSubgraphs,
+          streamResumable,
+          durability: submitOptions?.durability,
           onRunCreated(params) {
             callbackMeta = {
               run_id: params.run_id,
@@ -629,7 +616,9 @@ export function useStreamLGP<
 
             options.onCreated?.(callbackMeta);
           },
-        });
+        }) as AsyncGenerator<
+          EventStreamEvent<StateType, UpdateType, CustomType>
+        >;
       },
       {
         getMessages,
@@ -784,13 +773,13 @@ export function useStreamLGP<
     await stream.start(
       async (signal: AbortSignal) => {
         threadIdStreamingRef.current = threadId;
-        const stream = (await runtime.join({
-          threadId,
-          runId,
+        const stream = client.runs.joinStream(threadId, runId, {
           signal,
           lastEventId,
           streamMode: joinOptions?.streamMode,
-        })) as AsyncGenerator<EventStreamEvent<StateType, UpdateType, CustomType>>;
+        }) as AsyncGenerator<
+          EventStreamEvent<StateType, UpdateType, CustomType>
+        >;
 
         return joinOptions?.filter != null
           ? filterStream(stream, joinOptions.filter)

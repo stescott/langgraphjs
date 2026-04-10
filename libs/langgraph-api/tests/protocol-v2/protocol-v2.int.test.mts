@@ -7,7 +7,9 @@ import {
   collectProtocolTranscript,
   collectSseParityTranscript,
   collectWebSocketParityTranscript,
+  globalConfig,
   openSseSession,
+  readSseEventsUntilIdle,
   resetProtocolV2ServerState,
   sendSessionCommand,
   startProtocolV2Server,
@@ -120,9 +122,10 @@ const projectDeepAgentParityTranscript = (transcript: any) => {
  * clean up the .langgraph_api directory before each test
  */
 beforeAll(async () => {
-  await fs.rmdir(path.resolve(__dirname, "graphs", ".langgraph_api"), {
-    recursive: true
-  })
+  await fs.rm(path.resolve(__dirname, "graphs", ".langgraph_api"), {
+    recursive: true,
+    force: true,
+  });
 });
 
 afterEach(async () => {
@@ -217,6 +220,125 @@ describe("protocol v2 snapshots", () => {
     });
 
     expect(transcript).toMatchSnapshot();
+  });
+
+  it("routes interrupts over input.requested and resumes with input.respond", async () => {
+    ({ cleanup: cleanupServer } = await startProtocolV2Server());
+    await resetProtocolV2ServerState();
+
+    const { sessionId, eventsResponse } = await openSseSession({
+      kind: "graph",
+      id: "interrupt_graph",
+    });
+
+    try {
+      const subscribeResponse = await sendSessionCommand(sessionId, {
+        id: 1,
+        method: "subscription.subscribe",
+        params: {
+          channels: ["input", "values", "updates"],
+        },
+      });
+      expect(subscribeResponse.type).toBe("success");
+
+      const runResponse = await sendSessionCommand(sessionId, {
+        id: 2,
+        method: "run.input",
+        params: {
+          input: { request: "Send the rollout update." },
+          config: {
+            configurable: {
+              ...globalConfig.configurable,
+              thread_id: "protocol-v2-interrupt-thread",
+            },
+          },
+        },
+      });
+      expect(runResponse).toMatchObject({
+        type: "success",
+        id: 2,
+        result: { runId: expect.any(String) },
+      });
+
+      const initialEvents = await readSseEventsUntilIdle(eventsResponse, 1_000);
+      const inputEvent = initialEvents.find(
+        (event) => event.event === "input.requested"
+      );
+
+      expect(inputEvent?.data).toMatchObject({
+        type: "event",
+        method: "input.requested",
+        params: {
+          namespace: [],
+          data: {
+            interruptId: expect.any(String),
+            payload: {
+              prompt: "Approve the outbound action?",
+              request: "Send the rollout update.",
+            },
+          },
+        },
+      });
+      expect(
+        initialEvents
+          .filter((event) => event.event === "values" || event.event === "updates")
+          .every((event) => !JSON.stringify(event.data).includes("__interrupt__"))
+      ).toBe(true);
+
+      const interruptId = (
+        inputEvent?.data as {
+          params?: { data?: { interruptId?: string } };
+        }
+      )?.params?.data?.interruptId;
+      expect(typeof interruptId).toBe("string");
+
+      const respondResponse = await sendSessionCommand(sessionId, {
+        id: 3,
+        method: "input.respond",
+        params: {
+          namespace: [],
+          interruptId,
+          response: {
+            approved: true,
+            reviewer: "protocol-v2",
+          },
+        },
+      });
+      expect(respondResponse).toMatchObject({
+        type: "success",
+        id: 3,
+        result: {},
+      });
+
+      const resumedEvents = await readSseEventsUntilIdle(eventsResponse, 1_000);
+      expect(
+        resumedEvents
+          .filter((event) => event.event === "values" || event.event === "updates")
+          .every((event) => !JSON.stringify(event.data).includes("__interrupt__"))
+      ).toBe(true);
+
+      const stateResponse = await sendSessionCommand(sessionId, {
+        id: 4,
+        method: "state.get",
+        params: {},
+      });
+      expect(stateResponse).toMatchObject({
+        type: "success",
+        id: 4,
+        result: {
+          values: {
+            request: "Send the rollout update.",
+            decision: {
+              approved: true,
+              reviewer: "protocol-v2",
+            },
+            completed: true,
+          },
+        },
+      });
+    } finally {
+      await eventsResponse.body?.cancel();
+    }
   });
 
   websocketIt(

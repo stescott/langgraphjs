@@ -6,7 +6,7 @@ import {
 } from "./components/ProtocolSwitcher";
 import { CreateAgentView } from "./views/CreateAgentView";
 import { DeepAgentView } from "./views/DeepAgentView";
-import { MultimodalComicView } from "./views/MultimodalComicView";
+import { HumanInTheLoopView } from "./views/HumanInTheLoopView";
 import { API_URL } from "./views/shared";
 import { ParallelSubagentsView } from "./views/ParallelSubagentsView";
 import { StateGraphView } from "./views/StateGraphView";
@@ -16,7 +16,7 @@ type TabId =
   | "create-agent"
   | "deep-agent"
   | "parallel-subagents"
-  | "multimodal-comic";
+  | "human-in-the-loop";
 
 const DEFAULT_TAB: TabId = "stategraph";
 const DEFAULT_TRANSPORT: PlaygroundTransportMode = "legacy";
@@ -47,9 +47,9 @@ const TABS: Array<{
     blurb: "QuickJS fan-out with lifecycle-first namespace drill-down.",
   },
   {
-    id: "multimodal-comic",
-    title: "Multimodal Comic",
-    blurb: "Comic-strip generation with streamed image, text, and audio assets.",
+    id: "human-in-the-loop",
+    title: "Human in the Loop",
+    blurb: "createAgent workflow that pauses on a sensitive tool call for review.",
   },
 ];
 
@@ -58,7 +58,7 @@ const isTabId = (value: string | null): value is TabId =>
   value === "create-agent" ||
   value === "deep-agent" ||
   value === "parallel-subagents" ||
-  value === "multimodal-comic";
+  value === "human-in-the-loop";
 
 const isTransportMode = (
   value: string | null
@@ -111,9 +111,9 @@ export function App() {
           <h1>New Protocol Testbed</h1>
           <p className="app-subtitle">
             Compare a StateGraph, a createAgent runtime, several Deep Agent
-            patterns, and a multimodal comic-strip pipeline while the frontend
-            streams through the standard legacy API, the new session-based
-            HTTP+SSE protocol, or the new WebSocket protocol.
+            patterns, and a human-in-the-loop approval flow while the frontend
+            streams through the standard legacy API, the new session-based HTTP
+            +SSE protocol, or the new WebSocket protocol.
           </p>
         </div>
         <div className="header-badges">
@@ -154,8 +154,8 @@ export function App() {
           transportMode={transportMode}
         />
       ) : null}
-      {activeTab === "multimodal-comic" ? (
-        <MultimodalComicView key={activeViewKey} transportMode={transportMode} />
+      {activeTab === "human-in-the-loop" ? (
+        <HumanInTheLoopView key={activeViewKey} transportMode={transportMode} />
       ) : null}
     </main>
   );

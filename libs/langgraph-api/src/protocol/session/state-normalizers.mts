@@ -517,6 +517,10 @@ export const normalizeProtocolStatePayload = (value: unknown): unknown => {
 
   const normalized: Record<string, unknown> = {};
   for (const [key, entry] of Object.entries(value)) {
+    if (key === "__interrupt__") {
+      continue;
+    }
+
     if (key === "messages" && Array.isArray(entry)) {
       normalized[key] = entry.map((item) =>
         isProtocolStateMessage(item) ? normalizeProtocolStateMessage(item) : item

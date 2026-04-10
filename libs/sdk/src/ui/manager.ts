@@ -202,6 +202,8 @@ export class StreamManager<
 
   private queueSize: number = 0;
 
+  private notifyScheduled = false;
+
   private state: {
     isLoading: boolean;
     values: [values: StateType, kind: "stream" | "stop"] | null;
@@ -615,8 +617,22 @@ export class StreamManager<
     this.notifyListeners();
   };
 
+  // Deferred via setTimeout so that rapid-fire state changes from the
+  // async stream event loop are coalesced into a single subscriber
+  // notification. The for-await loop in enqueue() yields between
+  // iterations at microtask boundaries, so queueMicrotask would fire
+  // before the next iteration even starts and give React no batching
+  // window. setTimeout(fn, 0) defers to after the microtask queue
+  // drains, matching the existing throttle: true behavior and
+  // preventing useSyncExternalStore from triggering "Maximum update
+  // depth exceeded" errors.
   private notifyListeners = () => {
-    this.listeners.forEach((listener) => listener());
+    if (this.notifyScheduled) return;
+    this.notifyScheduled = true;
+    setTimeout(() => {
+      this.notifyScheduled = false;
+      this.listeners.forEach((listener) => listener());
+    }, 0);
   };
 
   subscribe = (listener: () => void): (() => void) => {
@@ -753,7 +769,6 @@ export class StreamManager<
 
       const run = await action(this.abortRef.signal);
       let clearedPreviousInterrupts = false;
-
       let streamError: StreamError | undefined;
       for await (const { event, data } of run) {
         if (event === "error") {
@@ -976,11 +991,7 @@ export class StreamManager<
             }
           } else {
             if (!clearedPreviousInterrupts) {
-              // Clear stale __interrupt__ from the previous run once the new
-              // stream starts delivering main values. This avoids carrying
-              // resumed interrupts forward while still preserving the previous
-              // interrupt state if the new stream fails before any values
-              // arrive.
+              clearedPreviousInterrupts = true;
               this.setStreamValues((prev) => {
                 if (prev && "__interrupt__" in prev) {
                   // eslint-disable-next-line @typescript-eslint/no-unused-vars
@@ -989,7 +1000,6 @@ export class StreamManager<
                 }
                 return prev;
               });
-              clearedPreviousInterrupts = true;
             }
 
             if (data && typeof data === "object" && "__interrupt__" in data) {
