@@ -20,7 +20,6 @@ const ProtocolSessionOpenSchema = z.object({
   params: z.object({
     protocolVersion: z.string(),
     target: z.object({
-      kind: z.enum(["graph", "agent"]),
       id: z.string(),
     }),
     preferredTransports: z.array(z.string()).optional(),
@@ -57,7 +56,6 @@ const parseSocketPayload = async (event: MessageEvent) => {
 const toSessionTarget = (
   payload: z.infer<typeof ProtocolSessionOpenSchema>
 ): ProtocolTarget => ({
-  kind: payload.params.target.kind,
   id: payload.params.target.id,
 });
 

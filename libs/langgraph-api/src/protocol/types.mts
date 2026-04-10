@@ -145,7 +145,6 @@ export type {
  */
 export type ProtocolTarget =
   | {
-      kind: "graph" | "agent";
       id: string;
     }
   | {

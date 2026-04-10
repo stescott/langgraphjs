@@ -272,7 +272,7 @@ export class ProtocolService {
       pendingCommands: [],
     };
     this.sessions.set(sessionId, record);
-    if (record.target.kind === "run") {
+    if ("kind" in record.target && record.target.kind === "run") {
       const run = await this.bindings.runs.get(
         record.target.id,
         record.target.threadId,
