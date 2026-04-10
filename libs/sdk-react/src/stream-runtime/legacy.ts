@@ -73,6 +73,6 @@ export class LegacyStreamRuntime<
       signal,
       lastEventId,
       streamMode,
-    }) as AsyncGenerator<{ id?: string; event: StreamEvent; data: unknown }>;
+    });
   }
 }

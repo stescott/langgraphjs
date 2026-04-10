@@ -257,7 +257,7 @@ export function useStreamLGP<
       options.defaultHeaders,
     ]
   );
-  const { runtime } = useMemo(
+  const runtime = useMemo(
     () =>
       createStreamRuntime<
         StateType,

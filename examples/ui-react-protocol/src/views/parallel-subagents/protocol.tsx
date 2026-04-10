@@ -37,6 +37,21 @@ import {
   SUGGESTIONS,
 } from "./common";
 
+function formatSubagentNames(
+  subagents: Array<{ title: string }>,
+  maxVisible = 3
+): string {
+  if (subagents.length === 0) return "None";
+
+  const names = subagents.map((subagent) => subagent.title);
+  const visibleNames = names.slice(0, maxVisible);
+  const remaining = names.length - visibleNames.length;
+
+  return remaining > 0
+    ? `${visibleNames.join(", ")} +${remaining} more`
+    : visibleNames.join(", ");
+}
+
 export function ProtocolParallelSubagentsView({
   transportMode,
 }: {
@@ -130,6 +145,43 @@ export function ProtocolParallelSubagentsView({
     modalToolCallId != null
       ? subagents.find((subagent) => subagent.toolCallId === modalToolCallId) ?? null
       : null;
+
+  const subagentSummary = useMemo(() => {
+    const running = subagents.filter(
+      (subagent) => subagent.status.toLowerCase() === "running"
+    );
+    const completed = subagents.filter((subagent) => {
+      const normalizedStatus = subagent.status.toLowerCase();
+      return normalizedStatus === "complete" || normalizedStatus === "completed";
+    });
+    const others = subagents.filter((subagent) => {
+      const normalizedStatus = subagent.status.toLowerCase();
+      return (
+        normalizedStatus !== "running" &&
+        normalizedStatus !== "complete" &&
+        normalizedStatus !== "completed"
+      );
+    });
+
+    return {
+      badge:
+        subagents.length === 0
+          ? "0 tracked"
+          : [
+              `${running.length} running`,
+              `${completed.length} completed`,
+              others.length > 0 ? `${others.length} other` : null,
+            ]
+              .filter(Boolean)
+              .join(" / "),
+      running,
+      completed,
+      others,
+      runningLabel: formatSubagentNames(running),
+      completedLabel: formatSubagentNames(completed),
+      otherLabel: formatSubagentNames(others),
+    };
+  }, [subagents]);
 
   const selectedToolEvents = useMemo(() => {
     if (selectedSubagent == null) return [];
@@ -227,7 +279,7 @@ export function ProtocolParallelSubagentsView({
             <section className="panel-card">
               <div className="panel-card-header">
                 <h3>Tracked Subagents</h3>
-                <span className="conversation-status">{subagents.length}</span>
+                <span className="conversation-status">{subagentSummary.badge}</span>
               </div>
 
               {subagents.length === 0 ? (
@@ -236,35 +288,49 @@ export function ProtocolParallelSubagentsView({
                   tracking follows the customer-poet workers.
                 </div>
               ) : (
-                <div className="parallel-subagent-list">
-                  {subagents.map((subagent) => (
-                    <button
-                      key={subagent.toolCallId}
-                      className="parallel-subagent-button"
-                      onClick={() => setModalToolCallId(subagent.toolCallId)}
-                      type="button"
-                    >
-                      <div className="subagent-header">
-                        <strong>{subagent.title}</strong>
-                        <span
-                          className={`status-pill status-${subagent.status.toLowerCase()}`}
-                        >
-                          {subagent.status}
-                        </span>
-                      </div>
-                      <div className="subagent-meta">
-                        Namespace: {formatNamespace(subagent.namespace)}
-                      </div>
-                      <div className="subagent-meta">
-                        {subagent.messageCount} streamed message
-                        {subagent.messageCount === 1 ? "" : "s"}
-                      </div>
-                      {subagent.preview ? (
-                        <div className="subagent-preview">{subagent.preview}</div>
-                      ) : null}
-                    </button>
-                  ))}
-                </div>
+                <>
+                  <div className="subagent-meta">
+                    Running: {subagentSummary.runningLabel}
+                  </div>
+                  <div className="subagent-meta">
+                    Completed: {subagentSummary.completedLabel}
+                  </div>
+                  {subagentSummary.others.length > 0 ? (
+                    <div className="subagent-meta">
+                      Other: {subagentSummary.otherLabel}
+                    </div>
+                  ) : null}
+
+                  <div className="parallel-subagent-list">
+                    {subagents.map((subagent) => (
+                      <button
+                        key={subagent.toolCallId}
+                        className="parallel-subagent-button"
+                        onClick={() => setModalToolCallId(subagent.toolCallId)}
+                        type="button"
+                      >
+                        <div className="subagent-header">
+                          <strong>{subagent.title}</strong>
+                          <span
+                            className={`status-pill status-${subagent.status.toLowerCase()}`}
+                          >
+                            {subagent.status}
+                          </span>
+                        </div>
+                        <div className="subagent-meta">
+                          Namespace: {formatNamespace(subagent.namespace)}
+                        </div>
+                        <div className="subagent-meta">
+                          {subagent.messageCount} streamed message
+                          {subagent.messageCount === 1 ? "" : "s"}
+                        </div>
+                        {subagent.preview ? (
+                          <div className="subagent-preview">{subagent.preview}</div>
+                        ) : null}
+                      </button>
+                    ))}
+                  </div>
+                </>
               )}
             </section>
 

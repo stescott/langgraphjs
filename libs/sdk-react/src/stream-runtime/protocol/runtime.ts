@@ -13,7 +13,6 @@ import type {
 import type { EventStreamEvent } from "@langchain/langgraph-sdk/ui";
 import {
   ProtocolEventAdapter,
-  canUseProtocolSse,
   getProtocolChannels,
   type ProtocolEventMessage,
 } from "@langchain/langgraph-sdk/utils";
@@ -211,49 +210,6 @@ export class ProtocolStreamRuntime<
     };
   }
 
-  canSubmit({
-    streamMode,
-    submitOptions,
-  }: {
-    streamMode: StreamMode[];
-    submitOptions?: {
-      context?: unknown;
-      checkpoint?: unknown;
-      interruptBefore?: unknown;
-      interruptAfter?: unknown;
-      multitaskStrategy?: unknown;
-      onCompletion?: unknown;
-      onDisconnect?: unknown;
-      durability?: unknown;
-      command?: unknown;
-    };
-  }): boolean {
-    if (!canUseProtocolSse(streamMode)) {
-      return false;
-    }
-
-    if (
-      submitOptions?.context != null ||
-      submitOptions?.checkpoint != null ||
-      submitOptions?.interruptBefore != null ||
-      submitOptions?.interruptAfter != null ||
-      submitOptions?.multitaskStrategy != null ||
-      submitOptions?.onCompletion != null ||
-      submitOptions?.durability != null
-    ) {
-      return false;
-    }
-
-    if (
-      submitOptions?.command != null &&
-      !isResumeOnlyCommand(submitOptions.command)
-    ) {
-      return false;
-    }
-
-    return true;
-  }
-
   async submit({
     assistantId,
     threadId,
@@ -280,7 +236,6 @@ export class ProtocolStreamRuntime<
     const sessionParams: SessionOpenParams = {
       protocolVersion: "0.3.0",
       target: {
-        kind: "agent",
         id: assistantId,
       },
       config: boundConfig,

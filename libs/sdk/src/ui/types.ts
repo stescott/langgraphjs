@@ -15,7 +15,6 @@ import type {
   OnCompletionBehavior,
   DisconnectMode,
   Durability,
-  ProtocolTransport,
   StreamProtocol,
 } from "../types.js";
 import type {

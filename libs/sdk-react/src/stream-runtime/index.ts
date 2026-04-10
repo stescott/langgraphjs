@@ -13,51 +13,30 @@ export function createStreamRuntime<
   streamProtocol?: StreamProtocol,
   protocolFetch?: typeof fetch,
   protocolWebSocketFactory?: (url: string) => WebSocket,
-): {
-  runtime: StreamRuntime<StateType, UpdateType, ConfigurableType, CustomType>;
-  protocolRuntime: ProtocolStreamRuntime<
-    StateType,
-    UpdateType,
-    ConfigurableType,
-    CustomType
-  >;
-} {
-  const legacyRuntime = new LegacyStreamRuntime<
+): StreamRuntime<StateType, UpdateType, ConfigurableType, CustomType> {
+
+  if (streamProtocol === "v2-sse" || streamProtocol === "v2-websocket") {
+    const protocolRuntime = new ProtocolStreamRuntime<
+      StateType,
+      UpdateType,
+      ConfigurableType,
+      CustomType
+    >(client, streamProtocol, {
+      protocolFetch,
+      protocolWebSocket: protocolWebSocketFactory,
+    });
+    return {
+      submit: async (args) => protocolRuntime.submit(args),
+      join: async (args) => protocolRuntime.join(args),
+    };
+  }
+
+  return new LegacyStreamRuntime<
     StateType,
     UpdateType,
     ConfigurableType,
     CustomType
   >(client);
-  const protocolRuntime = new ProtocolStreamRuntime<
-    StateType,
-    UpdateType,
-    ConfigurableType,
-    CustomType
-  >(client, streamProtocol, {
-    protocolFetch,
-    protocolWebSocket: protocolWebSocketFactory,
-  });
-
-  if (streamProtocol === "v2-sse" || streamProtocol === "v2-websocket") {
-    return {
-      runtime: {
-        submit: async (args) =>
-          protocolRuntime.canSubmit({
-            streamMode: args.streamMode,
-            submitOptions: args.submitOptions,
-          })
-            ? await protocolRuntime.submit(args)
-            : await legacyRuntime.submit(args),
-        join: async (args) => await protocolRuntime.join(args),
-      },
-      protocolRuntime,
-    };
-  }
-
-  return {
-    runtime: legacyRuntime,
-    protocolRuntime,
-  };
 }
 
 export type { StreamRuntime } from "./types.js";
