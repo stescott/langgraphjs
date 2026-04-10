@@ -630,10 +630,12 @@ export function useStreamLGP<
             const newHistory = await history.mutate(usableThreadId!);
             const lastHead = newHistory?.at(0);
             if (lastHead) {
-              // We now have the latest update from /history
-              // Thus we can clear the local stream state
               options.onFinish?.(lastHead, callbackMeta);
-              return null;
+              // Return the finalized values so stream state transitions
+              // directly to the fresh data — avoids a null gap where
+              // values falls back to stale historyValues before React
+              // processes the history setState update.
+              return lastHead.values;
             }
           } else if (
             options.onFinish != null &&
