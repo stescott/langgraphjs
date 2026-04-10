@@ -6,6 +6,16 @@ const unsubscribeMock = vi.fn(async () => undefined);
 const inputMock = vi.fn();
 const closeMock = vi.fn(async () => undefined);
 
+function createDeferred<T>() {
+  let resolve!: (value: T) => void;
+  let reject!: (reason?: unknown) => void;
+  const promise = new Promise<T>((nextResolve, nextReject) => {
+    resolve = nextResolve;
+    reject = nextReject;
+  });
+  return { promise, resolve, reject };
+}
+
 vi.mock("@langchain/client", () => {
   class MockProtocolClient {
     readonly open = openMock;
@@ -119,5 +129,74 @@ describe("ProtocolStreamRuntime", () => {
       },
       metadata: undefined,
     });
+  });
+
+  it("waits for the terminal lifecycle event before closing the session", async () => {
+    const eventResult = createDeferred<IteratorResult<unknown>>();
+    subscribeMock.mockResolvedValue({
+      unsubscribe: unsubscribeMock,
+      [Symbol.asyncIterator]: () => ({
+        next: async () => await eventResult.promise,
+      }),
+    });
+
+    const runtime = new ProtocolStreamRuntime(
+      {
+        runs: {
+          apiUrl: "http://localhost:2024",
+        },
+      } as never,
+      "v2-sse",
+    );
+
+    const stream = await runtime.submit({
+      assistantId: "agent",
+      threadId: "thread-1",
+      input: { messages: [] },
+      submitOptions: {},
+      signal: new AbortController().signal,
+      streamMode: ["messages-tuple", "tools", "values"],
+    });
+
+    await expect(stream.next()).resolves.toMatchObject({
+      done: false,
+      value: {
+        event: "metadata",
+        data: {
+          run_id: "run-1",
+          thread_id: "thread-1",
+        },
+      },
+    });
+
+    const completion = stream.next();
+    await Promise.resolve();
+
+    expect(unsubscribeMock).not.toHaveBeenCalled();
+    expect(closeMock).not.toHaveBeenCalled();
+
+    eventResult.resolve({
+      done: false,
+      value: {
+        type: "event",
+        eventId: "evt-1",
+        method: "lifecycle",
+        params: {
+          namespace: [],
+          timestamp: Date.now(),
+          data: {
+            event: "completed",
+          },
+        },
+      },
+    });
+
+    await expect(completion).resolves.toEqual({
+      done: true,
+      value: undefined,
+    });
+
+    expect(unsubscribeMock).toHaveBeenCalledTimes(1);
+    expect(closeMock).toHaveBeenCalledTimes(1);
   });
 });

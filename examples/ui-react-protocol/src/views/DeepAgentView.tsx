@@ -207,7 +207,7 @@ function ProtocolDeepAgentView({
 
   return (
     <DeepAgentPlayground
-      description="This view exercises a Deep Agent with three subagents so you can inspect hierarchical streaming over the new protocol."
+      description="This view exercises a Deep Agent with four poetry subagents so you can inspect hierarchical streaming over the new protocol."
       eventLog={eventLog}
       onSubmit={handleSubmit}
       protocolLabel={getTransportLabel(transportMode)}
@@ -311,25 +311,6 @@ function DeepAgentPlayground({
     const snapshot = JSON.stringify(subagentDebug);
     if (snapshot === lastSubagentTraceRef.current) return;
     lastSubagentTraceRef.current = snapshot;
-
-    console.log(
-      "[deep-agent subagent snapshot]",
-      JSON.stringify(
-        subagentDebug.map((subagent) => ({
-          id: subagent.id,
-          status: subagent.status,
-          namespace: subagent.namespace,
-          namespaceLabel: formatNamespace(subagent.namespace),
-          toolName: subagent.toolName,
-          toolArgs: subagent.toolArgs,
-          messageCount: subagent.messageCount,
-          snapshotMessageCount: subagent.snapshotMessageCount,
-          preview: subagent.preview,
-          liveMessages: subagent.liveMessages,
-          snapshotMessages: subagent.snapshotMessages,
-        }))
-      )
-    );
   }, [subagentDebug]);
 
   return (
@@ -345,12 +326,12 @@ function DeepAgentPlayground({
       messages={stream.messages}
       metadata={metadata}
       onSubmit={onSubmit}
-      placeholder="Ask for a research, planning, and risk-review pass so the coordinator fans work out to subagents."
+      placeholder="Pick a topic and ask for a haiku, limerick, quatrain, and fifty-line poem so the coordinator fans work out to four subagents."
       protocolLabel={protocolLabel}
       subagents={subagents}
       suggestions={[
-        "Break down a protocol smoke test plan across research, planning, and risk review.",
-        "Analyze how a Deep Agent frontend should display lifecycle and reconnect behavior.",
+        "Write a haiku, limerick, quatrain, and fifty-line poem about spring rain in the city.",
+        "Create a haiku, limerick, quatrain, and fifty-line poem about debugging late at night.",
       ]}
       threadId={threadId}
       title="Deep Agent Runtime"

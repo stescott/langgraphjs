@@ -373,6 +373,314 @@ describe("StreamManager", () => {
         ])
       );
     });
+
+    it("tracks sibling nested task subgraphs under one parent namespace", async () => {
+      const protocolStreamManager = new StreamManager<TestState>(
+        new MessageTupleManager(),
+        {
+          throttle: false,
+          filterSubagentMessages: true,
+        }
+      );
+
+      const events = [
+        {
+          event: "tools|tools:parent_worker" as const,
+          data: {
+            event: "on_tool_start" as const,
+            name: "task",
+            toolCallId: "call_nested_1",
+            input: '{"description":"alpha-worker","subagent_type":"parallel-worker"}',
+          },
+        },
+        {
+          event: "tools|tools:parent_worker" as const,
+          data: {
+            event: "on_tool_start" as const,
+            name: "task",
+            toolCallId: "call_nested_2",
+            input: '{"description":"beta-worker","subagent_type":"parallel-worker"}',
+          },
+        },
+        {
+          event: "values|tools:parent_worker" as const,
+          data: {
+            messages: [
+              {
+                id: "subgraph_human_1",
+                type: "human",
+                content: "Start work",
+              },
+              {
+                id: "subgraph_ai_1",
+                type: "ai",
+                content: "Poem A complete",
+                tool_calls: [],
+              },
+            ],
+          } as TestState,
+        },
+        {
+          event: "values|tools:parent_worker|1" as const,
+          data: {
+            messages: [
+              {
+                id: "subgraph_human_2",
+                type: "human",
+                content: "Start work",
+              },
+              {
+                id: "subgraph_ai_2",
+                type: "ai",
+                content: "Poem B complete",
+                tool_calls: [],
+              },
+            ],
+          } as TestState,
+        },
+        {
+          event: "tools|tools:parent_worker" as const,
+          data: {
+            event: "on_tool_end" as const,
+            name: "task",
+            toolCallId: "wrapped_result_1",
+            output: "Poem A complete",
+          },
+        },
+        {
+          event: "tools|tools:parent_worker" as const,
+          data: {
+            event: "on_tool_end" as const,
+            name: "task",
+            toolCallId: "wrapped_result_2",
+            output: "Poem B complete",
+          },
+        },
+      ];
+
+      const action = async () => createMockStream(events);
+
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      await (protocolStreamManager as any).enqueue(action, {
+        getMessages: (values: TestState) => values.messages ?? [],
+        setMessages: (current: TestState, messages: TestState["messages"]) => ({
+          ...current,
+          messages,
+        }),
+        initialValues: { messages: [] },
+        callbacks: {},
+        onSuccess: () => null,
+        onError: vi.fn(),
+      });
+
+      const subagentA = protocolStreamManager.getSubagent("call_nested_1");
+      const subagentB = protocolStreamManager.getSubagent("call_nested_2");
+
+      expect(subagentA).toBeDefined();
+      expect(subagentB).toBeDefined();
+      expect(protocolStreamManager.getSubagents().size).toBe(2);
+
+      expect(subagentA?.status).toBe("complete");
+      expect(subagentA?.namespace).toEqual(["tools:parent_worker"]);
+      expect(subagentA?.toolCall.args).toMatchObject({
+        description: "alpha-worker",
+        subagent_type: "parallel-worker",
+      });
+      expect(subagentA?.result).toBe("Poem A complete");
+      expect(subagentA?.messages).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            id: "subgraph_human_1",
+            type: "human",
+            content: "Start work",
+          }),
+          expect.objectContaining({
+            id: "subgraph_ai_1",
+            type: "ai",
+            content: "Poem A complete",
+          }),
+        ])
+      );
+
+      expect(subagentB?.status).toBe("complete");
+      expect(subagentB?.namespace).toEqual(["tools:parent_worker", "1"]);
+      expect(subagentB?.toolCall.args).toMatchObject({
+        description: "beta-worker",
+        subagent_type: "parallel-worker",
+      });
+      expect(subagentB?.result).toBe("Poem B complete");
+      expect(subagentB?.messages).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            id: "subgraph_human_2",
+            type: "human",
+            content: "Start work",
+          }),
+          expect.objectContaining({
+            id: "subgraph_ai_2",
+            type: "ai",
+            content: "Poem B complete",
+          }),
+        ])
+      );
+    });
+
+    it("does not mark a live subagent complete from values alone", async () => {
+      const protocolStreamManager = new StreamManager<TestState>(
+        new MessageTupleManager(),
+        {
+          throttle: false,
+          filterSubagentMessages: true,
+        }
+      );
+
+      const events = [
+        {
+          event: "tools|tools:parent_worker" as const,
+          data: {
+            event: "on_tool_start" as const,
+            name: "task",
+            toolCallId: "call_live_1",
+            input:
+              '{"description":"steady-worker","subagent_type":"parallel-worker"}',
+          },
+        },
+        {
+          event: "values|tools:parent_worker" as const,
+          data: {
+            messages: [
+              {
+                id: "subgraph_human_1",
+                type: "human",
+                content: "Do the work",
+              },
+              {
+                id: "subgraph_ai_1",
+                type: "ai",
+                content: "Final answer",
+                tool_calls: [],
+              },
+            ],
+          } as TestState,
+        },
+      ];
+
+      const action = async () => createMockStream(events);
+
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      await (protocolStreamManager as any).enqueue(action, {
+        getMessages: (values: TestState) => values.messages ?? [],
+        setMessages: (current: TestState, messages: TestState["messages"]) => ({
+          ...current,
+          messages,
+        }),
+        initialValues: { messages: [] },
+        callbacks: {},
+        onSuccess: () => null,
+        onError: vi.fn(),
+      });
+
+      const subagent = protocolStreamManager.getSubagent("call_live_1");
+      expect(subagent).toBeDefined();
+      expect(subagent?.status).toBe("running");
+      expect(subagent?.result).toBeNull();
+    });
+
+    it("keeps a completed subagent complete when late updates and messages arrive", async () => {
+      const protocolStreamManager = new StreamManager<TestState>(
+        new MessageTupleManager(),
+        {
+          throttle: false,
+          filterSubagentMessages: true,
+        }
+      );
+
+      const events = [
+        {
+          event: "tools|tools:parent_worker" as const,
+          data: {
+            event: "on_tool_start" as const,
+            name: "task",
+            toolCallId: "call_complete_1",
+            input:
+              '{"description":"steady-worker","subagent_type":"parallel-worker"}',
+          },
+        },
+        {
+          event: "values|tools:parent_worker" as const,
+          data: {
+            messages: [
+              {
+                id: "subgraph_human_1",
+                type: "human",
+                content: "Do the work",
+              },
+              {
+                id: "subgraph_ai_1",
+                type: "ai",
+                content: "Final answer",
+                tool_calls: [],
+              },
+            ],
+          } as TestState,
+        },
+        {
+          event: "tools|tools:parent_worker" as const,
+          data: {
+            event: "on_tool_end" as const,
+            name: "task",
+            toolCallId: "wrapped_result_complete_1",
+            output: "Final answer",
+          },
+        },
+        {
+          event: "updates|tools:parent_worker" as const,
+          data: {
+            after_finalize: {
+              messages: [],
+            },
+          },
+        },
+        {
+          event: "messages" as const,
+          data: [
+            {
+              id: "subgraph_ai_2",
+              type: "ai",
+              content: "Trailing stream chunk",
+            },
+            {
+              langgraph_checkpoint_ns: "tools:parent_worker|model_request:abc",
+              checkpoint_ns: "tools:parent_worker|model_request:abc",
+            },
+          ] as [
+            { id: string; content: string; type: string },
+            Record<string, unknown>
+          ],
+        },
+      ];
+
+      const action = async () => createMockStream(events);
+
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      await (protocolStreamManager as any).enqueue(action, {
+        getMessages: (values: TestState) => values.messages ?? [],
+        setMessages: (current: TestState, messages: TestState["messages"]) => ({
+          ...current,
+          messages,
+        }),
+        initialValues: { messages: [] },
+        callbacks: {},
+        onSuccess: () => null,
+        onError: vi.fn(),
+      });
+
+      const subagent = protocolStreamManager.getSubagent("call_complete_1");
+      expect(subagent).toBeDefined();
+      expect(subagent?.status).toBe("complete");
+      expect(subagent?.result).toBe("Final answer");
+      expect(subagent?.messages.length).toBeGreaterThan(0);
+    });
   });
 
   describe("multiple interrupts", () => {

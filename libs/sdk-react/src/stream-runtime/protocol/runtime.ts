@@ -38,7 +38,6 @@ type RunInputParams = Parameters<
   Awaited<ReturnType<ProtocolClient["open"]>>["run"]["input"]
 >[0];
 type RunInputConfig = RunInputParams extends { config?: infer T } ? T : never;
-type ProtocolSession = Awaited<ReturnType<ProtocolClient["open"]>>;
 
 type ProtocolTransportMode = "sse-http" | "websocket";
 
@@ -47,9 +46,6 @@ type ProtocolRuntimeConfig = ReturnType<typeof getProtocolConfig> & {
 };
 
 const ROOT_NAMESPACE: string[] = [];
-const COMPLETION_POLL_INTERVAL_MS = 100;
-const COMPLETION_IDLE_GRACE_MS = 200;
-const STREAM_IDLE_FALLBACK_MS = 1_000;
 const PROTOCOL_COMMAND_MODULES: CapabilityAdvertisement["modules"] = [
   {
     name: "session",
@@ -62,10 +58,6 @@ const PROTOCOL_COMMAND_MODULES: CapabilityAdvertisement["modules"] = [
   {
     name: "run",
     commands: ["input"],
-  },
-  {
-    name: "agent",
-    commands: ["getTree"],
   },
 ];
 
@@ -96,13 +88,6 @@ const isResumeOnlyCommand = (command: unknown): command is { resume: unknown } =
   "resume" in command &&
   !("update" in command) &&
   !("goto" in command);
-
-const sleep = (ms: number) =>
-  new Promise<void>((resolve) => setTimeout(resolve, ms));
-
-const toError = (error: unknown) =>
-  // oxlint-disable-next-line no-instanceof/no-instanceof
-  error instanceof Error ? error : new Error(String(error));
 
 function getProtocolConfig(
   client: Client,
@@ -174,58 +159,6 @@ function getProtocolCapabilities(
 
   return {
     modules: [...modules.values()],
-  };
-}
-
-function createRunCompletionWatcher(
-  session: ProtocolSession,
-  runId: string,
-): {
-  readonly completed: boolean;
-  readonly error: Error | null;
-  stop(): void;
-  settle(): Promise<void>;
-} {
-  let stopped = false;
-  let completed = false;
-  let error: Error | null = null;
-
-  const task = (async () => {
-    if (!session.supportsCommand("agent.getTree")) {
-      return;
-    }
-
-    while (!stopped) {
-      try {
-        const response = await session.agent.getTree({ runId });
-        if (response.tree?.status !== "running") {
-          completed = true;
-          return;
-        }
-      } catch (nextError) {
-        if (!stopped) {
-          error = toError(nextError);
-        }
-        return;
-      }
-
-      await sleep(COMPLETION_POLL_INTERVAL_MS);
-    }
-  })();
-
-  return {
-    get completed() {
-      return completed;
-    },
-    get error() {
-      return error;
-    },
-    stop() {
-      stopped = true;
-    },
-    async settle() {
-      await task;
-    },
   };
 }
 
@@ -396,11 +329,7 @@ export class ProtocolStreamRuntime<
       EventStreamEvent<StateType, UpdateType, CustomType>
     > {
       const adapter = new ProtocolEventAdapter();
-      const completionWatcher = createRunCompletionWatcher(session, runId);
       const iterator = subscription[Symbol.asyncIterator]();
-      let hasReceivedProtocolEvent = false;
-      let lastEventAt = Date.now();
-      let nextEventPromise = iterator.next();
 
       try {
         yield {
@@ -412,39 +341,12 @@ export class ProtocolStreamRuntime<
         } as EventStreamEvent<StateType, UpdateType, CustomType>;
 
         while (true) {
-          if (completionWatcher.error) {
-            throw completionWatcher.error;
-          }
-
-          const result = await Promise.race([
-            nextEventPromise.then((value) => ({ type: "event" as const, value })),
-            sleep(COMPLETION_POLL_INTERVAL_MS).then(() => ({ type: "tick" as const })),
-          ]);
-
-          if (result.type === "tick") {
-            if (
-              completionWatcher.completed &&
-              Date.now() - lastEventAt >= COMPLETION_IDLE_GRACE_MS
-            ) {
-              break;
-            }
-            if (
-              hasReceivedProtocolEvent &&
-              Date.now() - lastEventAt >= STREAM_IDLE_FALLBACK_MS
-            ) {
-              break;
-            }
-            continue;
-          }
-
-          if (result.value.done) {
+          const result = await iterator.next();
+          if (result.done) {
             break;
           }
 
-          const event = result.value.value as ProtocolEventMessage;
-          nextEventPromise = iterator.next();
-          hasReceivedProtocolEvent = true;
-          lastEventAt = Date.now();
+          const event = result.value as ProtocolEventMessage;
 
           for (const adapted of adapter.adapt(event)) {
             yield adapted as EventStreamEvent<
@@ -459,8 +361,6 @@ export class ProtocolStreamRuntime<
           }
         }
       } finally {
-        completionWatcher.stop();
-        await completionWatcher.settle();
         signal.removeEventListener("abort", closeSession);
         await subscription.unsubscribe().catch(() => undefined);
         await session.close().catch(() => undefined);

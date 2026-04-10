@@ -1,3 +1,4 @@
+import type { MessageRole } from "@langchain/protocol";
 import type {
   ContentBlockDeltaData,
   ContentBlockFinishData,
@@ -145,7 +146,7 @@ export class SessionMessageProcessor {
 
           await this.emitSyntheticMessage(
             toolNamespace,
-            humanMessage.id,
+            { id: humanMessage.id, type: "human" },
             description
           );
           await this.callbacks.pushEvent(
@@ -198,7 +199,7 @@ export class SessionMessageProcessor {
 
         await this.emitSyntheticMessage(
           syntheticState.namespace,
-          aiMessage.id,
+          { id: aiMessage.id, type: "ai" },
           aiMessage.content
         );
         await this.callbacks.pushEvent(
@@ -351,7 +352,8 @@ export class SessionMessageProcessor {
         await this.callbacks.pushEvent(
           this.callbacks.createMessagesEvent(messageNamespace, {
             event: "message-start",
-            messageId,
+            role: rawMessage.type as MessageRole,
+            messageId: messageId,
             ...(state.metadata != null ? { metadata: state.metadata } : {}),
           } satisfies MessageStartData)
         );
@@ -431,9 +433,10 @@ export class SessionMessageProcessor {
    */
   private async emitSyntheticMessage(
     namespace: Namespace,
-    messageId: string,
+    message: { id: string; type: MessageRole },
     content: unknown
   ) {
+    const { id, type } = message;
     if (namespace.length > 0) {
       await this.callbacks.ensureNamespaces(namespace);
     }
@@ -441,7 +444,8 @@ export class SessionMessageProcessor {
     await this.callbacks.pushEvent(
       this.callbacks.createMessagesEvent(namespace, {
         event: "message-start",
-        messageId,
+        role: type,
+        messageId: id,
       } satisfies MessageStartData)
     );
 
@@ -533,15 +537,17 @@ export class SessionMessageProcessor {
    */
   private async ensureTupleMessageStarted(
     namespace: Namespace,
-    messageId: string,
+    message: { id: string; type: MessageRole },
     state: MessageState
   ) {
+    const { id, type } = message;
     if (state.started) return;
 
     await this.callbacks.pushEvent(
       this.callbacks.createMessagesEvent(namespace, {
         event: "message-start",
-        messageId,
+        role: type,
+        messageId: id,
         ...(state.metadata != null ? { metadata: state.metadata } : {}),
       } satisfies MessageStartData)
     );
@@ -803,7 +809,7 @@ export class SessionMessageProcessor {
 
     await this.ensureTupleMessageStarted(
       resolvedNamespace,
-      serialized.id,
+      { id: serialized.id, type: serialized.type as MessageRole },
       state
     );
 

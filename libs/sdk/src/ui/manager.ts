@@ -20,7 +20,7 @@ import type { Message } from "../types.messages.js";
 import type { BagTemplate } from "../types.template.js";
 import {
   SubagentManager,
-  extractToolCallIdFromNamespace,
+  getSubagentNamespaceKey,
   isSubagentNamespace,
 } from "./subagents.js";
 import type { SubagentStreamInterface } from "./types.js";
@@ -777,10 +777,10 @@ export class StreamManager<
           // Mark the subagent as running when we receive updates
           // The actual message content is handled via addMessageToSubagent
           if (namespace && isSubagentNamespace(namespace)) {
-            const namespaceId = extractToolCallIdFromNamespace(namespace);
-            if (namespaceId && this.filterSubagentMessages) {
+            const namespaceKey = getSubagentNamespaceKey(namespace);
+            if (namespaceKey && this.filterSubagentMessages) {
               this.subagentManager.markRunningFromNamespace(
-                namespaceId,
+                namespaceKey,
                 namespace
               );
             }
@@ -864,30 +864,93 @@ export class StreamManager<
         }
 
         if (this.matchEventType("tools", event, data)) {
-          if (namespace && isSubagentNamespace(namespace) && this.filterSubagentMessages) {
-            const namespaceId = extractToolCallIdFromNamespace(namespace);
-            const toolData = data as Record<string, unknown>;
-            if (
-              namespaceId &&
-              typeof toolData.toolCallId === "string" &&
-              toolData.toolCallId.length > 0
-            ) {
-              this.subagentManager.bindNamespaceToToolCall(
-                namespaceId,
-                toolData.toolCallId,
-                { namespace }
+          const toolData = data as ToolsStreamEvent["data"];
+          const toolCallId =
+            typeof toolData.toolCallId === "string" &&
+            toolData.toolCallId.length > 0
+              ? toolData.toolCallId
+              : undefined;
+
+          // Protocol-v2 can emit nested subagent task invocations entirely inside
+          // the tools channel (e.g. task() calls launched from js_eval). In that
+          // case there is no parent AI message tool_call to seed subagent state,
+          // so we register and complete the subagent directly from tool events.
+          if (
+            toolCallId &&
+            this.subagentManager.isSubagentToolCall(toolData.name)
+          ) {
+            if (toolData.event === "on_tool_start") {
+              const subagentInput =
+                typeof toolData.input === "string"
+                  ? toolData.input
+                  : toolData.input != null &&
+                      typeof toolData.input === "object" &&
+                      !Array.isArray(toolData.input)
+                    ? (toolData.input as Record<string, unknown>)
+                    : {};
+              this.subagentManager.registerFromToolCalls(
+                [
+                  {
+                    id: toolCallId,
+                    name: toolData.name,
+                    args: subagentInput,
+                  },
+                ],
+                undefined
+              );
+            } else if (toolData.event === "on_tool_end") {
+              this.subagentManager.processToolMessage(
+                toolCallId,
+                typeof toolData.output === "string"
+                  ? toolData.output
+                  : JSON.stringify(toolData.output ?? null),
+                "success"
+              );
+            } else if (toolData.event === "on_tool_error") {
+              this.subagentManager.processToolMessage(
+                toolCallId,
+                typeof toolData.error === "string"
+                  ? toolData.error
+                  : JSON.stringify(toolData.error ?? null),
+                "error"
               );
             }
           }
-          options.callbacks.onToolEvent?.(data, { namespace, mutate });
+
+          if (namespace && isSubagentNamespace(namespace) && this.filterSubagentMessages) {
+            const namespaceKey = getSubagentNamespaceKey(namespace);
+            if (
+              namespaceKey &&
+              toolCallId &&
+              toolData.event !== "on_tool_end" &&
+              toolData.event !== "on_tool_error"
+            ) {
+              this.subagentManager.queueToolCallForNamespace(
+                namespaceKey,
+                toolCallId
+              );
+            }
+
+            if (
+              namespaceKey &&
+              toolData.event === "on_tool_end" &&
+              typeof toolData.output === "string"
+            ) {
+              this.subagentManager.processToolEndForNamespace(
+                namespaceKey,
+                toolData.output
+              );
+            }
+          }
+          options.callbacks.onToolEvent?.(toolData, { namespace, mutate });
         }
 
         // Handle values events - use startsWith to match both "values" and "values|tools:xxx"
         if (event === "values" || event.startsWith("values|")) {
           // Check if this is a subgraph values event (for namespace mapping and values)
           if (namespace && isSubagentNamespace(namespace)) {
-            const namespaceId = extractToolCallIdFromNamespace(namespace);
-            if (namespaceId && this.filterSubagentMessages) {
+            const namespaceKey = getSubagentNamespaceKey(namespace);
+            if (namespaceKey && this.filterSubagentMessages) {
               const valuesData = data as Record<string, unknown>;
 
               // Try to establish namespace mapping from the initial human message
@@ -899,7 +962,7 @@ export class StreamManager<
                   typeof firstMsg?.content === "string"
                 ) {
                   this.subagentManager.matchSubgraphToSubagent(
-                    namespaceId,
+                    namespaceKey,
                     firstMsg.content
                   );
                 }
@@ -907,7 +970,7 @@ export class StreamManager<
 
               // Update the subagent's values with the full state
               this.subagentManager.updateSubagentValues(
-                namespaceId,
+                namespaceKey,
                 valuesData
               );
             }
@@ -1001,17 +1064,15 @@ export class StreamManager<
             (metadata?.checkpoint_ns as string | undefined);
           const checkpointNs: string | undefined =
             typeof rawCheckpointNs === "string" ? rawCheckpointNs : undefined;
-          const isFromSubagent = isSubagentNamespace(checkpointNs);
-          const toolCallId = isFromSubagent
-            ? extractToolCallIdFromNamespace(checkpointNs?.split("|"))
-            : undefined;
+          const namespaceKey = getSubagentNamespaceKey(checkpointNs);
+          const isFromSubagent = namespaceKey != null;
 
           // If filtering is enabled and this is a subagent message,
           // add it to the subagent's messages instead of the main stream
-          if (this.filterSubagentMessages && isFromSubagent && toolCallId) {
+          if (this.filterSubagentMessages && isFromSubagent && namespaceKey) {
             // Add to subagent's message list
             this.subagentManager.addMessageToSubagent(
-              toolCallId,
+              namespaceKey,
               serialized,
               metadata
             );

@@ -1,12 +1,7 @@
 import { MemorySaver } from "@langchain/langgraph";
 import { createDeepAgent } from "deepagents";
 
-import {
-  draftProtocolChecklist,
-  lookupProtocolCapability,
-  modelName,
-  reviewProtocolRisks,
-} from "./shared";
+import { modelName } from "./shared";
 
 const checkpointer = new MemorySaver();
 
@@ -15,42 +10,44 @@ export const agent = createDeepAgent({
   checkpointer,
   subagents: [
     {
-      name: "protocol-researcher",
-      description:
-        "Explains specific parts of the protocol and maps them to UI concerns.",
-      systemPrompt: `You are the protocol researcher.
+      name: "haiku-drafter",
+      description: "Writes a short haiku about the user's topic.",
+      systemPrompt: `You are the haiku drafter.
 
-Use your tool to explain the most relevant protocol capabilities for the user.
-Focus on sessions, subscriptions, messages, lifecycle, and reconnect behavior.`,
-      tools: [lookupProtocolCapability],
+Write exactly one haiku with three lines.
+Aim for a simple 5-7-5 rhythm and keep the imagery vivid.`,
     },
     {
-      name: "integration-planner",
-      description:
-        "Builds concrete frontend or server test plans for protocol exploration.",
-      systemPrompt: `You are the integration planner.
+      name: "limerick-writer",
+      description: "Writes a playful limerick about the user's topic.",
+      systemPrompt: `You are the limerick writer.
 
-Turn ambiguous requests into a short, practical checklist for testing a frontend
-or server flow that uses the new protocol.`,
-      tools: [draftProtocolChecklist],
+Write exactly one limerick with five lines.
+Make it light, rhythmic, and fun while staying on the user's topic.`,
     },
     {
-      name: "risk-reviewer",
-      description:
-        "Looks for observability gaps and rough edges in the protocol UX.",
-      systemPrompt: `You are the risk reviewer.
+      name: "quatrain-poet",
+      description: "Writes a four-line poem about the user's topic.",
+      systemPrompt: `You are the quatrain poet.
 
-Call out the most likely failure modes, especially around missing events,
-subagent visibility, reconnect handling, and noisy state snapshots.`,
-      tools: [reviewProtocolRisks],
+Write exactly one poem with four lines.
+Keep it lyrical, compact, and easy to compare with the other poems.`,
+    },
+    {
+      name: "fifty-line-poet",
+      description: "Writes a fifty-line poem about the user's topic.",
+      systemPrompt: `You are the fifty-line poet.
+
+Write exactly one poem with 50 lines.
+Keep it lyrical, clear, and much more expansive than the shorter poems.`,
     },
   ],
-  systemPrompt: `You are the protocol testbed coordinator.
+  systemPrompt: `You are the poetry coordinator.
 
-When the request can be broken into research, planning, and review, launch the
-protocol-researcher, integration-planner, and risk-reviewer in parallel so the
-frontend can show subagent activity.
+When the user asks for a poem or creative writing, ask all four subagents to work
+on the same topic in parallel so the frontend can show four subagents running at
+the same time.
 
-Then synthesize the subagent outputs into one clear answer that helps the user
-evaluate the new protocol end to end.`,
+Then return all four results with short labels so the user can compare the haiku,
+limerick, quatrain, and fifty-line poem.`,
 });
